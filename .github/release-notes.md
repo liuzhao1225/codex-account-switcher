@@ -1,9 +1,13 @@
 ## 中文
 
-- **Windows 应用内自动更新**：Windows 版新增与 macOS 对齐的自动更新体验。点击「更新…」后直接后台流式下载安装包并展示进度（支持取消），通过内置公钥校验 ECDSA P-256 签名与 SHA-256 摘要，随后自动关闭并原子替换原程序且重启应用（若所在目录只读则回退至打开下载页）。
-- **签名托管更新源**：GitHub Pages 同步发布经非对称签名的 `updates/windows/latest.json`，避免 GitHub API 匿名限流并保证更新完整性。
+- **账号管理与提醒增强**：macOS 与 Windows 双端新增账号备注编辑、弹窗可见行数密度调节，以及低额度提醒阈值配置，便于快速区分多账号与及时切换。
+- **macOS 与 Windows 应用图标规范化**：重制符合 macOS 11+ 设计规范的 `824×824` 居中连续圆角透明底板图标（移除不透明白底外框），同步优化 Windows `app.ico` 透明外角与任务栏比例，兼顾深浅色主题清晰度（#57）。
+- **macOS 更新弹窗聚焦修复**：修复从菜单栏主动触发 Sparkle 检查或安装更新时弹窗容易被遮挡的问题，同时保持后台定时提醒不抢占焦点。
+- **额度轮询与稳定性加固**：改为使用本地模型目录进行额度轮询（修复 Windows 原子写入），合并多项并发、安全、进程管理及更新源 CLI 修复。
 
 ## English
 
-- **Signed In-App Auto-Updates on Windows**: Windows now updates inside the app just like macOS. Clicking Update streams the release binary with live progress and cancellation support, verifies its ECDSA P-256 signature and SHA-256 digest using the embedded public key, and atomically replaces and relaunches the running executable (falling back to the release download page if the install folder is read-only).
-- **Signed Update Feed**: GitHub Pages now serves the signed `updates/windows/latest.json` feed alongside macOS `appcast.xml`, avoiding anonymous GitHub API rate limits and ensuring update integrity.
+- **Account Management & Low-Usage Reminders**: Added account notes, configurable popover row density, and low-usage reminder thresholds across macOS and Windows.
+- **macOS 11+ & Windows App Icon Refresh**: Regenerated the macOS app icon with a transparent outer canvas and Apple's centered `824×824` continuous squircle proportions, and updated Windows `app.ico` with transparent corners and balanced taskbar sizing for both light and dark themes (#57).
+- **macOS Sparkle Update Window Focus**: Fixed user-initiated Sparkle update checks and install dialogs opening behind other windows from the menu bar app, while keeping background gentle reminders non-intrusive.
+- **Quota Polling & Hardening**: Switched quota polling to a local model catalog with atomic writes on Windows, plus security, concurrency, process-handling, and update-feed CLI fixes.
