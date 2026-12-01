@@ -5,9 +5,9 @@
       <stop offset="1" stop-color="#e8eaee"/>
     </linearGradient>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#111827" flood-opacity="0.22"/>
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#111827" flood-opacity="0.25"/>
     </filter>
   </defs>
-  <rect x="76" y="58" width="872" height="872" rx="196" fill="url(#background)" stroke="#d5d8dd" stroke-width="8" filter="url(#shadow)"/>
-  <image x="216" y="198" width="592" height="592" xlink:href="account-switcher-logo.png"/>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#background)" stroke="#d0d4db" stroke-width="4" filter="url(#shadow)"/>
+  <image x="236" y="236" width="552" height="552" xlink:href="account-switcher-logo.png"/>
 </svg>

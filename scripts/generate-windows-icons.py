@@ -31,9 +31,14 @@ def write_icon(image, path):
         offset += len(frame)
     path.write_bytes(header + b"".join(frames))
 
-# Application artwork retains its original tile. The notification area uses
-# a separate transparent silhouette, with no tile, shadow or app-icon inset.
-write_icon(Image.open(ROOT / "assets" / "app-icon-1024.png").convert("RGBA"), OUTPUT / "app.ico")
+# Application artwork retains its light rounded-square tile with transparent outer
+# corners so it remains legible on both light and dark Windows surfaces. Trim the
+# macOS Dock outer margin so the tile fills ~89% of Windows taskbar/Explorer sizes
+# without clipping its soft drop shadow or ringing into 16x16 transparent corners.
+# The notification area uses a separate transparent silhouette, with no tile, shadow
+# or app-icon inset.
+app_source = Image.open(ROOT / "assets" / "app-icon-1024.png").convert("RGBA")
+write_icon(app_source.crop((48, 48, 976, 976)), OUTPUT / "app.ico")
 
 for theme, filename, color in (
     ("light", "account-switcher-logo.png", (0, 0, 0)),

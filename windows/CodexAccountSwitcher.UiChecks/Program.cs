@@ -52,7 +52,12 @@ internal static class Program
             using (var stream = Application.GetResourceStream(App.IconUri).Stream)
             using (var trayIcon = new System.Drawing.Icon(stream, 16, 16))
             using (var pixels = trayIcon.ToBitmap())
+            {
                 Assert(pixels.Width == 16 && pixels.Height == 16, "The original logo must contain a usable native tray size.");
+                Assert(pixels.GetPixel(0, 0).A == 0 && pixels.GetPixel(15, 0).A == 0
+                    && pixels.GetPixel(0, 15).A == 0 && pixels.GetPixel(15, 15).A == 0,
+                    "The application icon must have transparent outer corners around its rounded tile.");
+            }
             foreach (var variant in new[] { "light", "dark" }) {
                 foreach (var size in new[] { 16, 20, 24, 32, 40, 48, 64 }) {
                     var uri = new Uri($"pack://application:,,,/Codex-Account-Switcher-windows-x64;component/tray-{variant}.ico");
