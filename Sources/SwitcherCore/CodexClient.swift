@@ -277,6 +277,11 @@ private actor JSONRPCSession {
         self.pump = pump
         self.stderrDrain = stderrDrain
 
+        #if canImport(Darwin)
+        // Prevent SIGPIPE from terminating the host when a child exits before stdin writes complete.
+        _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1)
+        #endif
+
         do {
             try process.run()
         } catch {
@@ -298,7 +303,7 @@ private actor JSONRPCSession {
     var isRunning: Bool { process.isRunning && !didStop }
 
     func initialize(timeout: Duration, clientVersion: String) async throws {
-        try send([
+        try await send([
             "method": "initialize",
             "id": 0,
             "params": [
@@ -308,9 +313,9 @@ private actor JSONRPCSession {
                     "version": clientVersion,
                 ],
             ],
-        ])
+        ], timeout: timeout)
         _ = try await response(id: 0, timeout: timeout)
-        try send(["method": "initialized", "params": [:]])
+        try await send(["method": "initialized", "params": [:]], timeout: timeout)
     }
 
     func request(
@@ -320,7 +325,7 @@ private actor JSONRPCSession {
         timeout: Duration
     ) async throws -> JSONValue {
         try Task.checkCancellation()
-        try send(["method": method, "id": id, "params": params])
+        try await send(["method": method, "id": id, "params": params], timeout: timeout)
         let envelope = try await response(id: id, timeout: timeout)
         guard let result = envelope.result else { throw CodexClientError.malformedResponse }
         return result
@@ -398,11 +403,7 @@ private actor JSONRPCSession {
                 if pendingNotifications.count > 16 { pendingNotifications.removeFirst() }
             }
         }
-        if didTimeout { throw CodexClientError.timeout }
-        let details = await stderrDrain.trimmedUTF8()
-        if didTimeout { throw CodexClientError.timeout }
-        if !details.isEmpty { throw CodexClientError.connectionClosedWithDetails(details) }
-        throw CodexClientError.connectionClosed
+        throw await drainClosedConnectionError()
     }
 
     private func triggerTimeout() async {
@@ -410,13 +411,38 @@ private actor JSONRPCSession {
         await stop()
     }
 
-    private func send(_ object: [String: Any]) throws {
+    private func send(_ object: [String: Any], timeout: Duration) async throws {
         guard JSONSerialization.isValidJSONObject(object) else {
             throw CodexClientError.malformedResponse
         }
         var data = try JSONSerialization.data(withJSONObject: object)
         data.append(0x0A)
-        try input.write(contentsOf: data)
+        do {
+            try input.write(contentsOf: data)
+        } catch {
+            throw await closedConnectionError(timeout: timeout)
+        }
+    }
+
+    private func closedConnectionError(timeout: Duration) async -> CodexClientError {
+        if didTimeout { return .timeout }
+        let timeoutTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: timeout)
+                guard !Task.isCancelled else { return }
+                await self?.triggerTimeout()
+            } catch {}
+        }
+        defer { timeoutTask.cancel() }
+        return await drainClosedConnectionError()
+    }
+
+    private func drainClosedConnectionError() async -> CodexClientError {
+        if didTimeout { return .timeout }
+        let details = await stderrDrain.trimmedUTF8()
+        if didTimeout { return .timeout }
+        if !details.isEmpty { return .connectionClosedWithDetails(details) }
+        return .connectionClosed
     }
 }
 
@@ -1164,7 +1190,22 @@ public struct CodexClient: AccountClient {
 
 // One serialized quota channel per profile with genuine idle expiration between 5-minute polls.
 private actor UsageSessions {
+    private struct ExecutableFingerprint: Hashable, Sendable {
+        let url: URL
+        let modified: Date?
+        let size: UInt64?
+
+        init(url: URL) {
+            let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+            self.url = resolved
+            let values = try? FileManager.default.attributesOfItem(atPath: resolved.path)
+            modified = values?[.modificationDate] as? Date
+            size = (values?[.size] as? NSNumber)?.uint64Value
+        }
+    }
+
     private var workers: [URL: UsageSession] = [:]
+    private var rejectedCatalogExecutables: Set<ExecutableFingerprint> = []
     private let idleTimeout: Duration
 
     init(idleTimeout: Duration) { self.idleTimeout = idleTimeout }
@@ -1172,9 +1213,26 @@ private actor UsageSessions {
     func worker(for home: URL) -> UsageSession {
         let key = home.standardizedFileURL
         if let worker = workers[key] { return worker }
-        let worker = UsageSession(home: key, idleTimeout: idleTimeout)
+        let worker = UsageSession(
+            home: key,
+            idleTimeout: idleTimeout,
+            shouldUseModelCatalog: { [weak self] executable in
+                await self?.shouldUseModelCatalog(for: executable) ?? true
+            },
+            markModelCatalogRejected: { [weak self] executable in
+                await self?.markModelCatalogRejected(for: executable)
+            }
+        )
         workers[key] = worker
         return worker
+    }
+
+    private func shouldUseModelCatalog(for executable: URL) -> Bool {
+        !rejectedCatalogExecutables.contains(ExecutableFingerprint(url: executable))
+    }
+
+    private func markModelCatalogRejected(for executable: URL) {
+        rejectedCatalogExecutables.insert(ExecutableFingerprint(url: executable))
     }
 
     var count: Int { workers.count }
@@ -1207,7 +1265,12 @@ private actor UsageSessions {
 }
 
 private actor UsageSession {
+    private static let modelCatalogFilename = "switcher-quota-model-catalog.json"
+
     // App-server requires one model in a local catalog. Quota sessions never run inference.
+    // Includes legacy required ModelInfo fields (`base_instructions`,
+    // `supports_reasoning_summaries`, `supports_parallel_tool_calls`) for Codex CLI 0.107.0–0.147.0;
+    // newer Codex CLIs ignore unknown ModelInfo fields.
     private static let modelCatalog = Data("""
         {"models":[{
             "slug":"switcher-quota-only",
@@ -1218,14 +1281,18 @@ private actor UsageSession {
             "visibility":"hide",
             "supported_in_api":false,
             "priority":0,
+            "supports_reasoning_summaries":false,
             "support_verbosity":false,
             "truncation_policy":{"mode":"tokens","limit":1},
+            "supports_parallel_tool_calls":false,
             "experimental_supported_tools":[]
         }]}
         """.utf8)
 
     private let home: URL
     private let idleTimeout: Duration
+    private let shouldUseModelCatalog: @Sendable (URL) async -> Bool
+    private let markModelCatalogRejected: @Sendable (URL) async -> Void
     private var session: JSONRPCSession?
     private var credential: Data?
     private var executable: URL?
@@ -1235,7 +1302,17 @@ private actor UsageSession {
     private var nextID = 1
     private var retired = false
 
-    init(home: URL, idleTimeout: Duration) { self.home = home; self.idleTimeout = idleTimeout }
+    init(
+        home: URL,
+        idleTimeout: Duration,
+        shouldUseModelCatalog: @escaping @Sendable (URL) async -> Bool,
+        markModelCatalogRejected: @escaping @Sendable (URL) async -> Void
+    ) {
+        self.home = home
+        self.idleTimeout = idleTimeout
+        self.shouldUseModelCatalog = shouldUseModelCatalog
+        self.markModelCatalogRejected = markModelCatalogRejected
+    }
 
     func read(
         resolveLaunch: @escaping @Sendable () async throws -> (executable: URL, environment: [String: String]),
@@ -1330,32 +1407,38 @@ private actor UsageSession {
         }
         if session == nil {
             let launch = try await resolveLaunch()
-            let catalog = home.appendingPathComponent("switcher-quota-model-catalog.json")
-            if (try? Data(contentsOf: catalog)) != Self.modelCatalog {
-                #if os(Windows)
-                let writeError = Self.modelCatalog.withUnsafeBytes { buffer in
-                    switcher_atomic_write(catalog.path, buffer.baseAddress, buffer.count)
-                }
-                guard writeError == 0 else {
-                    throw NSError(domain: "CodexAccountSwitcher.Windows", code: Int(writeError), userInfo: [
-                        NSLocalizedDescriptionKey: "Windows could not write quota model catalog (error \(writeError)).",
-                    ])
-                }
-                #else
-                try Self.modelCatalog.write(to: catalog, options: .atomic)
-                #endif
-            }
-            let opened = try JSONRPCSession(executableURL: launch.executable, profileHome: home,
-                                            environment: launch.environment, modelCatalog: catalog)
-            session = opened
-            executable = launch.executable
-            credential = currentCredential
+            let useModelCatalog = await shouldUseModelCatalog(launch.executable)
             do {
-                try await withTaskCancellationHandler {
-                    try await opened.initialize(timeout: timeout, clientVersion: clientVersion)
-                } onCancel: { Task { await opened.stop() } }
+                try await openSession(
+                    launch: launch,
+                    currentCredential: currentCredential,
+                    useModelCatalog: useModelCatalog,
+                    timeout: timeout,
+                    clientVersion: clientVersion
+                )
             } catch {
-                try await cleanup(after: error)
+                guard useModelCatalog,
+                      !Task.isCancelled,
+                      !(error is CancellationError),
+                      Self.isModelCatalogRejection(error)
+                else {
+                    try await cleanup(after: error)
+                }
+                try await close()
+                try Task.checkCancellation()
+                let retryCredential = try readCredential()
+                do {
+                    try await openSession(
+                        launch: launch,
+                        currentCredential: retryCredential,
+                        useModelCatalog: false,
+                        timeout: timeout,
+                        clientVersion: clientVersion
+                    )
+                    await markModelCatalogRejected(launch.executable)
+                } catch {
+                    try await cleanup(after: error)
+                }
             }
         }
         guard let session else { throw CodexClientError.connectionClosed }
@@ -1377,6 +1460,62 @@ private actor UsageSession {
         } catch {
             try await cleanup(after: error)
         }
+    }
+
+    private func openSession(
+        launch: (executable: URL, environment: [String: String]),
+        currentCredential: Data?,
+        useModelCatalog: Bool,
+        timeout: Duration,
+        clientVersion: String
+    ) async throws {
+        let catalog = useModelCatalog ? try writeModelCatalogIfNeeded() : nil
+        let opened = try JSONRPCSession(
+            executableURL: launch.executable,
+            profileHome: home,
+            environment: launch.environment,
+            modelCatalog: catalog
+        )
+        session = opened
+        executable = launch.executable
+        credential = currentCredential
+        try await withTaskCancellationHandler {
+            try await opened.initialize(timeout: timeout, clientVersion: clientVersion)
+        } onCancel: { Task { await opened.stop() } }
+    }
+
+    private func writeModelCatalogIfNeeded() throws -> URL {
+        let catalog = home.appendingPathComponent(Self.modelCatalogFilename)
+        if (try? Data(contentsOf: catalog)) != Self.modelCatalog {
+            #if os(Windows)
+            let writeError = Self.modelCatalog.withUnsafeBytes { buffer in
+                switcher_atomic_write(catalog.path, buffer.baseAddress, buffer.count)
+            }
+            guard writeError == 0 else {
+                throw NSError(domain: "CodexAccountSwitcher.Windows", code: Int(writeError), userInfo: [
+                    NSLocalizedDescriptionKey: "Windows could not write quota model catalog (error \(writeError)).",
+                ])
+            }
+            #else
+            try Self.modelCatalog.write(to: catalog, options: .atomic)
+            #endif
+        }
+        return catalog
+    }
+
+    private static func isModelCatalogRejection(_ error: any Error) -> Bool {
+        guard case let CodexClientError.connectionClosedWithDetails(details) = error else {
+            return false
+        }
+        if details.localizedCaseInsensitiveContains(modelCatalogFilename) {
+            return true
+        }
+        guard details.localizedCaseInsensitiveContains("model_catalog_json") else {
+            return false
+        }
+        return details.localizedCaseInsensitiveContains("failed to parse")
+            || details.localizedCaseInsensitiveContains("must contain at least one model")
+            || details.localizedCaseInsensitiveContains("unknown field")
     }
 
     private func readCredential() throws -> Data? {

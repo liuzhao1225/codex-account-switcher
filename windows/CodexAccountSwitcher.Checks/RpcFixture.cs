@@ -17,7 +17,7 @@ internal static class RpcFixture
         "CODEX_REVOKE_TOKEN_URL_OVERRIDE",
     ];
 
-    public static async Task RunAsync()
+    public static async Task<int> RunAsync(string[] args)
     {
         var home = Environment.GetEnvironmentVariable("CODEX_HOME") ?? throw new Exception("Missing fixture home");
         var foundOverrides = OverrideEnvVars.Where(name => Environment.GetEnvironmentVariable(name) != null).ToArray();
@@ -37,6 +37,15 @@ internal static class RpcFixture
         }
         await File.AppendAllTextAsync(launchesPath, Environment.ProcessId + "\n");
         var scenario = (await File.ReadAllTextAsync(Path.Combine(home, "fixture-mode"))).Trim();
+        var catalogArg = args.FirstOrDefault(arg => arg.Contains("model_catalog_json=", StringComparison.Ordinal));
+        if (scenario == "reject-model-catalog" && catalogArg is not null) {
+            await Console.Error.WriteLineAsync($"Error: failed to parse {catalogArg} as JSON: missing field `future_required_field`");
+            return 1;
+        }
+        if (scenario == "fail-startup") {
+            await Console.Error.WriteLineAsync("Error: unrelated startup failure while logging model_catalog_json options");
+            return 1;
+        }
         using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
         while (await input.ReadLineAsync() is { } line) {
             using var document = JsonDocument.Parse(line); var message = document.RootElement;
@@ -51,7 +60,7 @@ internal static class RpcFixture
             if (scenario == "timeout" || (scenario == "quota-timeout" && method == "account/rateLimits/read")) continue;
             if (scenario == "exit-once" && method == "account/rateLimits/read" && !File.Exists(Path.Combine(home, "exited"))) {
                 await File.WriteAllTextAsync(Path.Combine(home, "exited"), "yes");
-                return;
+                return 0;
             }
             object result = method switch {
                 "account/read" => new { account = new { accountId = "fixture", email = "fixture@example.test" } },
@@ -68,5 +77,6 @@ internal static class RpcFixture
             await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new { id = id.GetInt32(), result }));
             await Console.Out.FlushAsync();
         }
+        return 0;
     }
 }
