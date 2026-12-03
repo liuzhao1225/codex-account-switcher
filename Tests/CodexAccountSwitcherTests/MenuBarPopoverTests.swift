@@ -6,6 +6,27 @@ import SwitcherCore
 
 @MainActor
 struct MenuBarPopoverTests {
+    @Test func recoveryDoesNotAddATopBanner() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "popover-recovery-banner-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "home")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try Data(#"{"tokens":{"account_id":"official"}}"#.utf8).write(to: home.appending(path: "auth.json"))
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        let model = AppModel(store: store, codex: LayoutClient(), switchService: LayoutSwitch())
+        await model.start()
+        await model.waitForWeeklyUsageRefresh()
+        func height() -> CGFloat {
+            NSHostingController(rootView: MenuBarPopover(model: model, updater: AppUpdater()))
+                .sizeThatFits(in: NSSize(width: 400, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        let before = height()
+        await model.recoverCodexAccount()
+        #expect(model.visibleError == nil)
+        #expect(model.recoveryNotice != nil)
+        #expect(abs(height() - before) < 1)
+    }
+
     @Test(arguments: [false, true])
     func accountHeightIsIndependentOfPreviousPageAndCappedAtThreeRows(
         expandedUsage: Bool

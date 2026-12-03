@@ -11,9 +11,6 @@ struct MenuBarPopover: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let notice = model.recoveryNotice {
-                StatusNotice(text: notice, symbol: "checkmark.shield")
-            }
             if let error = model.visibleError {
                 InlineErrorBanner(
                     title: model.text(error.titleKey),

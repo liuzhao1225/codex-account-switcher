@@ -32,10 +32,10 @@ struct AccountRow: View {
         HStack(alignment: .center, spacing: 10) {
             Text(account.initials)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(isActive ? SwitcherDesign.accent : Color.secondary)
+                .foregroundStyle(isActive ? SwitcherDesign.canvas : Color.secondary)
                 .frame(width: 34, height: 34)
                 .background(
-                    isActive ? SwitcherDesign.accent.opacity(0.10) : Color.primary.opacity(0.055),
+                    isActive ? SwitcherDesign.accent : Color.primary.opacity(0.055),
                     in: RoundedRectangle(cornerRadius: 9)
                 )
                 .overlay(alignment: .bottomTrailing) {
@@ -56,6 +56,15 @@ struct AccountRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(title)
+                    if isActive {
+                        Label(text("current_account"), systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(SwitcherDesign.canvas)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(SwitcherDesign.accent, in: Capsule())
+                            .fixedSize()
+                    }
                     Spacer(minLength: 4)
                     if let usage = usageState.displayedUsage, !showsFiveHourUsage {
                         Text(resetText(for: usage))
@@ -67,6 +76,7 @@ struct AccountRow: View {
                         warningIcon(message)
                     }
                 }
+                .frame(height: 22)
 
                 if let email = account.labeledEmail {
                     Text(verbatim: email)
@@ -113,7 +123,8 @@ struct AccountRow: View {
         .overlay {
             RoundedRectangle(cornerRadius: SwitcherDesign.radius)
                 .strokeBorder(
-                    isActive ? SwitcherDesign.accent.opacity(0.24) : SwitcherDesign.border, lineWidth: 1
+                    isActive ? SwitcherDesign.accent : SwitcherDesign.border,
+                    lineWidth: isActive ? 2 : 1
                 )
                 .allowsHitTesting(false)
         }
@@ -217,7 +228,7 @@ struct AccountRow: View {
 
     private var rowBackground: Color {
         if isActive {
-            return SwitcherDesign.accent.opacity(isHovering ? 0.13 : 0.08)
+            return SwitcherDesign.accent.opacity(isHovering ? 0.20 : 0.14)
         }
         return Color.primary.opacity(isHovering ? 0.055 : 0.018)
     }
