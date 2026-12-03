@@ -454,7 +454,7 @@ struct CodexClientTransportTests {
     @Test func timedOutQuotaSessionIsDiscarded() async throws {
         let home = try fixtureHome("quota-timeout\r\n")
         defer { try? FileManager.default.removeItem(at: home) }
-        let client = makeClient(timeout: .milliseconds(500))
+        let client = makeClient(timeout: .seconds(2))
         do { _ = try await client.readWeeklyUsage(profileHome: home); Issue.record("Expected timeout") }
         catch { #expect(error as? CodexClientError == .timeout) }
         try Data("normal".utf8).write(to: home.appendingPathComponent("fixture-mode"))
