@@ -66,9 +66,17 @@ private let fixtureExecutable: String? = {
         out[i] = '\0';
     }
 
-    int main(void) {
+    int main(int argc, char **argv) {
         const char *home = getenv("CODEX_HOME");
         if (!home || !*home) return 1;
+
+        const char *catalog_arg = NULL;
+        for (int i = 1; i < argc; i++) {
+            if (strstr(argv[i], "model_catalog_json=") != NULL) {
+                catalog_arg = argv[i];
+                break;
+            }
+        }
 
         char launches_path[1024], overlap_path[1024], mode_path[1024];
         char requests_path[1024], release_path[1024], exited_path[1024], overrides_path[1024];
@@ -128,6 +136,17 @@ private let fixtureExecutable: String? = {
             }
         }
         fclose(mf);
+
+        if (strcmp(scenario, "reject-model-catalog") == 0 && catalog_arg != NULL) {
+            fprintf(stderr, "Error: failed to parse %s as JSON: missing field `future_required_field`\n", catalog_arg);
+            fflush(stderr);
+            return 1;
+        }
+        if (strcmp(scenario, "fail-startup") == 0) {
+            fputs("Error: unrelated startup failure while logging model_catalog_json options\n", stderr);
+            fflush(stderr);
+            return 1;
+        }
 
         char *line = NULL;
         size_t cap = 0;
@@ -228,9 +247,62 @@ struct CodexClientTransportTests {
         let document = try JSONSerialization.jsonObject(with: Data(contentsOf: catalog)) as? [String: Any]
         let models = try #require(document?["models"] as? [[String: Any]])
         #expect(models.count == 1)
+        let model = try #require(models.first)
+        #expect(model["slug"] as? String == "switcher-quota-only")
+        #expect(model["display_name"] as? String == "Quota only")
+        #expect(model["base_instructions"] as? String == "")
+        #expect((model["supported_reasoning_levels"] as? [Any])?.isEmpty == true)
+        #expect(model["shell_type"] as? String == "disabled")
+        #expect(model["visibility"] as? String == "hide")
+        #expect(model["supported_in_api"] as? Bool == false)
+        #expect(model["priority"] as? Int == 0)
+        #expect(model["supports_reasoning_summaries"] as? Bool == false)
+        #expect(model["support_verbosity"] as? Bool == false)
+        #expect(model["supports_parallel_tool_calls"] as? Bool == false)
+        #expect((model["experimental_supported_tools"] as? [Any])?.isEmpty == true)
+        let truncation = try #require(model["truncation_policy"] as? [String: Any])
+        #expect(truncation["mode"] as? String == "tokens")
+        #expect(truncation["limit"] as? Int == 1)
         #expect(usage.remainingPercent == 42)
         #expect(usage.fiveHourRemainingPercent == 67)
         #expect(usage.resetCreditsRemaining == 2)
+        try await client.stopUsageSessions()
+    }
+
+    @Test func quotaSessionFallsBackWithoutModelCatalogWhenCLIRejectsCatalog() async throws {
+        let home = try fixtureHome("reject-model-catalog")
+        let sibling = try fixtureHome("reject-model-catalog")
+        defer { try? FileManager.default.removeItem(at: home); try? FileManager.default.removeItem(at: sibling) }
+        let client = makeClient()
+        let usage = try await client.readWeeklyUsage(profileHome: home)
+        #expect(usage.remainingPercent == 42)
+        #expect(try launchCount(home) == 2)
+        // Sibling profile shares the executable-level fallback without repeating a rejected launch.
+        let siblingUsage = try await client.readWeeklyUsage(profileHome: sibling)
+        #expect(siblingUsage.remainingPercent == 42)
+        #expect(try launchCount(sibling) == 1)
+        try await client.stopUsageSessions()
+        let second = try await client.readWeeklyUsage(profileHome: home)
+        #expect(second.remainingPercent == 42)
+        #expect(try launchCount(home) == 3)
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent("overlap").path))
+        try await client.stopUsageSessions()
+    }
+
+    @Test func quotaSessionSurfacesUnrelatedStartupFailureWithoutFallback() async throws {
+        let home = try fixtureHome("fail-startup")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let client = makeClient()
+        do {
+            _ = try await client.readWeeklyUsage(profileHome: home)
+            Issue.record("Expected startup failure")
+        } catch {
+            #expect(
+                error as? CodexClientError
+                    == .connectionClosedWithDetails("Error: unrelated startup failure while logging model_catalog_json options")
+            )
+        }
+        #expect(try launchCount(home) == 1)
         try await client.stopUsageSessions()
     }
 
@@ -382,7 +454,7 @@ struct CodexClientTransportTests {
     @Test func timedOutQuotaSessionIsDiscarded() async throws {
         let home = try fixtureHome("quota-timeout\r\n")
         defer { try? FileManager.default.removeItem(at: home) }
-        let client = makeClient(timeout: .milliseconds(500))
+        let client = makeClient(timeout: .seconds(2))
         do { _ = try await client.readWeeklyUsage(profileHome: home); Issue.record("Expected timeout") }
         catch { #expect(error as? CodexClientError == .timeout) }
         try Data("normal".utf8).write(to: home.appendingPathComponent("fixture-mode"))

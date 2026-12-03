@@ -1,13 +1,9 @@
 ## 中文
 
-- **账号管理与提醒增强**：macOS 与 Windows 双端新增账号备注编辑、弹窗可见行数密度调节，以及低额度提醒阈值配置，便于快速区分多账号与及时切换。
-- **macOS 与 Windows 应用图标规范化**：重制符合 macOS 11+ 设计规范的 `824×824` 居中连续圆角透明底板图标（移除不透明白底外框），同步优化 Windows `app.ico` 透明外角与任务栏比例，兼顾深浅色主题清晰度（#57）。
-- **macOS 更新弹窗聚焦修复**：修复从菜单栏主动触发 Sparkle 检查或安装更新时弹窗容易被遮挡的问题，同时保持后台定时提醒不抢占焦点。
-- **额度轮询与稳定性加固**：改为使用本地模型目录进行额度轮询（修复 Windows 原子写入），合并多项并发、安全、进程管理及更新源 CLI 修复。
+- **修复旧版 Codex CLI 实时额度不更新（#58）**：为额度轮询使用的本地模型目录 `switcher-quota-model-catalog.json` 补齐 `supports_parallel_tool_calls` 与 `supports_reasoning_summaries` 兼容字段，覆盖 Codex CLI `0.107.0`～最新版本；已安装 v0.2.2 的用户在首次刷新时会自动更新本地目录文件。
+- **启动目录校验失败自动回退与进程通信加固**：当未来或自定义版本 Codex CLI 拒绝本地模型目录结构时，额度会话自动回退至不带 `-c model_catalog_json=...` 的标准模式并按可执行文件指纹跨账号共享；同时在 macOS 管道写端启用 `F_SETNOSIGPIPE` 并统一透传子进程 stderr 错误信息，避免子进程早退导致宿主异常终止。
 
 ## English
 
-- **Account Management & Low-Usage Reminders**: Added account notes, configurable popover row density, and low-usage reminder thresholds across macOS and Windows.
-- **macOS 11+ & Windows App Icon Refresh**: Regenerated the macOS app icon with a transparent outer canvas and Apple's centered `824×824` continuous squircle proportions, and updated Windows `app.ico` with transparent corners and balanced taskbar sizing for both light and dark themes (#57).
-- **macOS Sparkle Update Window Focus**: Fixed user-initiated Sparkle update checks and install dialogs opening behind other windows from the menu bar app, while keeping background gentle reminders non-intrusive.
-- **Quota Polling & Hardening**: Switched quota polling to a local model catalog with atomic writes on Windows, plus security, concurrency, process-handling, and update-feed CLI fixes.
+- **Fix Real-Time Quota Polling on Older Codex CLI Releases (#58)**: Added `supports_parallel_tool_calls` and `supports_reasoning_summaries` to the local `switcher-quota-model-catalog.json` used by quota polling sessions, restoring compatibility across Codex CLI `0.107.0` through current releases (existing v0.2.2 installations overwrite stale files automatically on first refresh).
+- **Model-Catalog Rejection Fallback & Subprocess Hardening**: Automatically falls back to standard startup without `-c model_catalog_json=...` if a Codex CLI rejects the local catalog schema (shared across profiles per executable fingerprint), and enables `F_SETNOSIGPIPE` on macOS with unified stderr draining so early child exits surface diagnostics cleanly instead of terminating the host.

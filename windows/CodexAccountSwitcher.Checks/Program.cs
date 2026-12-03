@@ -3,8 +3,7 @@ using CodexAccountSwitcher.Checks;
 using CodexAccountSwitcher.Core;
 
 if (args.FirstOrDefault() == "app-server") {
-    await RpcFixture.RunAsync();
-    return 0;
+    return await RpcFixture.RunAsync(args);
 }
 
 CheckSupport.Require(CoreClient.IsSafeSignInURL(new Uri("https://auth.openai.com/login")), "HTTPS sign-in must be accepted.");
