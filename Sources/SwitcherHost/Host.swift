@@ -6,6 +6,10 @@ private struct Request: Decodable, Sendable {
     let command: String
     var accountID: UUID?
     var targetAccountID: UUID?
+    var modelID: String?
+    var configurationName: String?
+    var domain: String?
+    var apiKey: String?
     var note: String?
     var lowUsageThreshold: Int?
     var value: Bool?
@@ -51,6 +55,7 @@ private struct DesktopAdapter: DesktopControlling {
 @MainActor
 final class Host {
     private let environment: [String: String]
+    private let manualConfigurationClient: any ModelListFetching
     private let writeOutput: @Sendable (Data) throws -> Void
     private(set) var controller: AccountController?
     private var lastSentLanguage: AppLanguage?
@@ -66,9 +71,11 @@ final class Host {
 
     init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
+        manualConfigurationClient: any ModelListFetching = ModelListClient(),
         writeOutput: @escaping @Sendable (Data) throws -> Void = { try FileHandle.standardOutput.write(contentsOf: $0) }
     ) {
         self.environment = environment
+        self.manualConfigurationClient = manualConfigurationClient
         self.writeOutput = writeOutput
     }
 
@@ -130,7 +137,8 @@ final class Host {
                 store: store,
                 codex: codex,
                 switchService: SwitchService(desktop: DesktopAdapter(host: self), store: store, codex: CredentialIdentity()),
-                subscriptionClient: LiveSubscriptionClient()
+                subscriptionClient: LiveSubscriptionClient(),
+                manualConfigurationClient: manualConfigurationClient
             )
             controller = model
             await model.start()
@@ -147,6 +155,11 @@ final class Host {
         switch request.command {
         case "refresh": model.refreshWeeklyUsage()
         case "add": model.addAccount()
+        case "addManualConfiguration":
+            guard let name = request.configurationName, let domain = request.domain, let key = request.apiKey else {
+                throw HostError.message("Missing configuration name, API URL or API key.")
+            }
+            try await model.addManualConfiguration(name: name, domain: domain, key: key, modelID: request.modelID)
         case "cancelAdd": model.cancelAddingAccount()
         case "register": await model.registerCurrentAccount()
         case "switch":

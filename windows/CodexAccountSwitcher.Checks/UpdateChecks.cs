@@ -52,7 +52,7 @@ internal static class UpdateChecks
             WindowsUpdater.ParseAndVerifyManifest(CrossLangManifestJson.Replace("aaaa", "baaa"), new Version(0, 2, 0), CrossLangPublicKey),
             "Tampered SHA-256 must fail signature verification.");
         RequireThrows<InvalidDataException>(() =>
-            WindowsUpdater.ParseAndVerifyManifest(CrossLangManifestJson.Replace("liuzhao1225/codex-account-switcher/releases/download", "evil.example/releases/download"), new Version(0, 2, 0), CrossLangPublicKey),
+            WindowsUpdater.ParseAndVerifyManifest(CrossLangManifestJson.Replace("amosnothing/codex-account-switcher/releases/download", "evil.example/releases/download"), new Version(0, 2, 0), CrossLangPublicKey),
             "Untrusted download host must be rejected.");
     }
 

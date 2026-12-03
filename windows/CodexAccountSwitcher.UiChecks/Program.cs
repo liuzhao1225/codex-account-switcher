@@ -26,16 +26,16 @@ internal static class Program
     {
         var output = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine("windows", "artifacts", "ui"));
         try {
-            const string testPubKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEkeWTKfZIKx3GnWkh5xBlkyWt10Uhd7iJ0vnjlxDR8Ola1nSSc+wDED/iA8UNoy9bDrU7lHQCfN5dZo5MFByp7A==";
+            const string testPubKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGBuhhi2c2+6eDt/rRjGACbfpLAazsyTr2dYAWO8CJXDBA7nqXRGqB8XpDyNLUf5uet1BGlEVOma0L6rp3PqzVA==";
             const string signedFeed = """
                 {
                   "version": "0.2.1",
                   "tag": "v0.2.1",
-                  "url": "https://github.com/liuzhao1225/codex-account-switcher/releases/download/v0.2.1/Codex-Account-Switcher-windows-x64.exe",
+                  "url": "https://github.com/amosnothing/codex-account-switcher/releases/download/v0.2.1/Codex-Account-Switcher-windows-x64.exe",
                   "size": 123456,
                   "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                  "releaseNotesUrl": "https://github.com/liuzhao1225/codex-account-switcher/releases/tag/v0.2.1",
-                  "signature": "ejLJeqnLSWnne4afPqt0SqG+CuCuSf+JHyuSA8AmO+WVkOiwAEijmvx4XyjNK3HuOQfBq03c+0iuJwHO2BQr1g=="
+                  "releaseNotesUrl": "https://github.com/amosnothing/codex-account-switcher/releases/tag/v0.2.1",
+                  "signature": "ZsQNx9wF6fkfiY5JvHCarfrCe+ikVP/XRYbIMI6XPjGdtDwVIpHgXQJQ2k3sGfQKEW10bIqOM/iWQg44dLMz/g=="
                 }
                 """;
             var parsed = WindowsUpdater.ParseAndVerifyManifest(signedFeed, new Version(0, 2, 0), testPubKey);
@@ -131,6 +131,23 @@ internal static class Program
                 "Each saved account must have a named drag handle.");
             Assert(All<Border>(window).Count(row => row.ReadLocalValue(UIElement.AllowDropProperty) is true) == 2,
                 "Each account row must accept a drop, including the active account.");
+            All<Button>(window).Single(button => System.Windows.Automation.AutomationProperties.GetName(button) == client.State.Text("add_manual_configuration"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert(window.CurrentPage == "manual", "Manual configuration opens a dedicated form.");
+            var manualName = All<TextBox>(window).Single(box => System.Windows.Automation.AutomationProperties.GetName(box) == client.State.Text("configuration_name"));
+            var manualDomain = All<TextBox>(window).Single(box => System.Windows.Automation.AutomationProperties.GetName(box) == client.State.Text("api_base_url"));
+            manualName.Text = "Gateway"; manualDomain.Text = "https://example.test/v1";
+            All<PasswordBox>(window).Single().Password = "fixture-secret";
+            window.RefreshIfVisible();
+            Assert(All<PasswordBox>(window).Single().Password == "fixture-secret" && manualName.Text == "Gateway",
+                "Background updates preserve manual configuration drafts.");
+            Assert(!All<TextBlock>(window).Any(text => text.Text.Contains("fixture-secret")), "The API key remains masked.");
+            All<Button>(window).Single(button => System.Windows.Automation.AutomationProperties.GetName(button) == client.State.Text("save_manual_configuration"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(window.CurrentPage == "manage" && client.ManualInput == ("Gateway", "https://example.test/v1", "fixture-secret"),
+                "Saving sends all three fields and returns to account management.");
+            window.UpdateLayout();
             var noteAction = All<Button>(window).First(button => System.Windows.Automation.AutomationProperties.GetName(button) == "编辑账号备注");
             noteAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
@@ -429,6 +446,12 @@ internal static class Program
     private sealed class FixtureClient : IAccountClient {
         public event Action? Changed { add {} remove {} }
         public List<string> Commands { get; } = [];
+        public (string Name, string Domain, string Key)? ManualInput { get; private set; }
+        public Task AddManualConfigurationAsync(string configurationName, string domain, string apiKey)
+        {
+            ManualInput = (configurationName, domain, apiKey);
+            return Task.CompletedTask;
+        }
         public AccountSnapshot State { get; set; }
         public FixtureClient() {
             var id = Guid.Parse("11111111-1111-1111-1111-111111111111");

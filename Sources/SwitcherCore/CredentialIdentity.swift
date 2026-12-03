@@ -26,6 +26,7 @@ public struct CredentialIdentity: CodexIdentityReading {
 
     static func decode(_ data: Data) throws -> AccountIdentity? {
         do {
+            if let identity = try ManualAPIConfiguration.identity(data) { return identity }
             return try ParsedCredential.decode(data).localIdentity
         } catch {
             // Decoder diagnostics may contain credential contents. Expose only the failure category.

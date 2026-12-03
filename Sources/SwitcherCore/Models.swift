@@ -3,7 +3,12 @@ import Foundation
 // Shared account and usage types for both native platform clients.
 
 public enum SwitcherVersion {
-    public static let current = "0.2.1"
+    public static let current = "1.0.0"
+}
+
+public enum UpstreamAPIFormat: String, Codable, CaseIterable, Sendable {
+    case responses
+    case chatCompletions
 }
 
 public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendable {
@@ -14,6 +19,10 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
     public let createdAt: Date
     public var lastUsedAt: Date?
     public var note: String?
+    public let upstreamAPIFormat: UpstreamAPIFormat?
+    public let modelID: String?
+    public let apiBaseURL: String?
+    public var isManualConfiguration: Bool { apiBaseURL != nil }
 
     public init(
         id: UUID,
@@ -22,11 +31,17 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
         accountID: String?,
         createdAt: Date,
         lastUsedAt: Date? = nil,
-        note: String? = nil
+        note: String? = nil,
+        apiBaseURL: String? = nil,
+        modelID: String? = nil,
+        upstreamAPIFormat: UpstreamAPIFormat? = nil
     ) {
         self.id = id; self.displayName = displayName; self.email = email
         self.accountID = accountID; self.createdAt = createdAt; self.lastUsedAt = lastUsedAt
         self.note = note
+        self.apiBaseURL = apiBaseURL
+        self.modelID = modelID
+        self.upstreamAPIFormat = upstreamAPIFormat
     }
 
     private var normalizedNote: String? {

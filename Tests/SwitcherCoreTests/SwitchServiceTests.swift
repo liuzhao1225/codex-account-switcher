@@ -4,6 +4,17 @@ import Testing
 
 
 struct SwitchServiceTests {
+    @Test(arguments: [SwitchStage.closeDesktop, .reopenDesktop])
+    func manualRestartPolicyNeverTouchesDesktop(failure: SwitchStage) async throws {
+        let fixture = SwitchFixture(failure: failure, restartDesktop: false)
+        try await fixture.service.switchAccount(to: fixture.target.id)
+        #expect(await fixture.recorder.snapshot() == SwitchStage.allCases.filter {
+            $0 != .closeDesktop && $0 != .reopenDesktop
+        })
+        #expect(await fixture.store.credentialOwner() == fixture.target.id)
+        #expect(await fixture.store.activeAccountID() == fixture.target.id)
+    }
+
     @Test func quitFailureLeavesBothAccountsUntouched() async {
         let fixture = SwitchFixture(failure: .closeDesktop)
         await expectFailure(fixture, stage: .closeDesktop)
@@ -253,7 +264,7 @@ private struct SwitchFixture {
     let store: FakeStore
     let service: SwitchService
 
-    init(failure: SwitchStage?, restoreFails: Bool = false) {
+    init(failure: SwitchStage?, restoreFails: Bool = false, restartDesktop: Bool = true) {
         let original = AccountProfile(
             id: UUID(), displayName: "Original", email: "original@example.com",
             accountID: "original-id", createdAt: Date(), lastUsedAt: nil
@@ -275,7 +286,8 @@ private struct SwitchFixture {
         service = SwitchService(
             desktop: FakeDesktop(recorder: recorder, failure: failure),
             store: store,
-            codex: FakeCodex(recorder: recorder, failure: failure, store: store, target: target)
+            codex: FakeCodex(recorder: recorder, failure: failure, store: store, target: target),
+            restartDesktop: restartDesktop
         )
     }
 }

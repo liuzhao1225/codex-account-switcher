@@ -9,6 +9,7 @@ private enum UsageRefreshResult: Sendable {
 open class AccountController {
     public var onWillChange: (@MainActor () -> Void)?
     public var onChange: (@MainActor () -> Void)?
+    public var onManualConfigurationFailure: (@MainActor () async -> Bool)?
     public var onLowUsage: (@MainActor (_ title: String, _ message: String) -> Void)?
 
     private var batchDepth = 0
@@ -60,6 +61,7 @@ open class AccountController {
     private let codex: any AccountClient
     private let subscriptionClient: (any SubscriptionClient)?
     private let switchService: any SwitchServicing
+    private let manualConfigurationClient: any ModelListFetching
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
     private var startTask: Task<Void, Never>?
@@ -88,6 +90,21 @@ open class AccountController {
         self.codex = codex
         self.switchService = switchService
         self.subscriptionClient = subscriptionClient
+        self.manualConfigurationClient = ModelListClient()
+    }
+
+    public init(
+        store: AccountStore,
+        codex: any AccountClient,
+        switchService: any SwitchServicing,
+        subscriptionClient: (any SubscriptionClient)? = nil,
+        manualConfigurationClient: any ModelListFetching
+    ) {
+        self.store = store
+        self.codex = codex
+        self.switchService = switchService
+        self.subscriptionClient = subscriptionClient
+        self.manualConfigurationClient = manualConfigurationClient
     }
 
     private func prepareForMutation() {
@@ -157,7 +174,7 @@ open class AccountController {
         )
     }
 
-    public func start() async {
+    open func start() async {
         if let startTask {
             await startTask.value
             return
@@ -228,7 +245,7 @@ open class AccountController {
 
     private func refreshSubscriptionSnapshots() async {
         var snapshots: [UUID: SubscriptionSnapshot] = [:]
-        for account in accounts {
+        for account in accounts where !account.isManualConfiguration {
             if let snapshot = await store.readSubscriptionSnapshot(
                 profile: account, isActive: account.id == activeAccountID
             ) {
@@ -291,7 +308,7 @@ open class AccountController {
             try await syncActiveIdentity()
         } catch {
             reportError(error)
-            for account in accounts {
+            for account in accounts where !account.isManualConfiguration {
                 await observeResetExpiry(profile: account, usage: nil, error: error.localizedDescription)
             }
             return
@@ -301,7 +318,7 @@ open class AccountController {
         var cacheEntries: [UsageCacheEntry] = []
         var observations: [(account: AccountProfile, usage: WeeklyUsage?, error: String?, previous: WeeklyUsage?)] = []
         await withTaskGroup(of: UsageRefreshResult.self) { group in
-            for account in accounts {
+            for account in accounts where !account.isManualConfiguration {
                 group.addTask { [store, codex] in
                     do {
                         let home = await store.profileHome(id: account.id)
@@ -351,7 +368,7 @@ open class AccountController {
     }
 
     private func refreshLiveSubscriptions(using client: any SubscriptionClient) async {
-        for account in accounts {
+        for account in accounts where !account.isManualConfiguration {
             guard !Task.isCancelled else { return }
             do {
                 let value = try await readLiveSubscription(account, using: client)
@@ -419,11 +436,14 @@ open class AccountController {
         }
     }
 
-    public func switchAccount(to id: UUID) async {
+    open func switchAccount(to id: UUID) async {
         guard !isMutating, !isAddingAccount else { return }
         isMutating = true
         defer { isMutating = false; refreshWeeklyUsage() }
+        visibleError = nil
         do {
+            let target = try await store.profile(id: id)
+            if target.isManualConfiguration { try await validateManualConfiguration(id: id) }
             try await cancelUsageRefresh()
             try await syncActiveIdentity()
             guard id != activeAccountID else { return }
@@ -476,6 +496,68 @@ open class AccountController {
             self.isAddingAccount = false
             self.addAccountTask = nil
         }
+    }
+
+    public func addManualConfiguration(name: String, domain: String, key: String, modelID: String? = nil, upstreamAPIFormat: UpstreamAPIFormat? = nil) async throws {
+        guard !isMutating, !isAddingAccount else { throw AccountStoreError.accountOperationInProgress }
+        isMutating = true
+        defer { isMutating = false }
+        let input = try ManualAPIConfiguration(
+            name: name, domain: domain, key: key, modelID: modelID)
+        _ = try await manualConfigurationClient.fetchModels(domain: input.baseURL, key: input.key)
+        try Task.checkCancellation()
+        try await store.addManualConfiguration(name: name, domain: domain, key: key, modelID: modelID, upstreamAPIFormat: upstreamAPIFormat)
+        let registry = try await store.loadRegistry()
+        withBatchedUpdates {
+            apply(registry)
+            visibleError = nil
+        }
+    }
+
+    private func validateManualConfiguration(id: UUID) async throws {
+        let details = try await store.manualConfigurationDetails(id: id)
+        guard let domain = details.profile.apiBaseURL else {
+            throw ManualConfigurationError.invalidInput
+        }
+        _ = try await manualConfigurationClient.fetchModels(domain: domain, key: details.key)
+        try Task.checkCancellation()
+        let latest = try await store.manualConfigurationDetails(id: id)
+        guard latest.profile == details.profile, latest.key == details.key else {
+            throw ManualConfigurationError.staleConfiguration
+        }
+    }
+
+    public func restoreOfficialAccount() async throws {
+        let registry = try await store.recoverOfficialAccount()
+        withBatchedUpdates { apply(registry); activeIdentityConfirmed = true; visibleError = nil }
+    }
+
+    public func reapplyManualConfiguration(id: UUID) async throws {
+        guard !isMutating, !isAddingAccount else { throw AccountStoreError.accountOperationInProgress }
+        isMutating = true
+        defer { isMutating = false }
+        try await cancelUsageRefresh()
+        try await store.reapplyManualConfiguration(id: id)
+        try await syncActiveIdentity()
+        visibleError = nil
+    }
+
+    public func manualConfigurationDetails(id: UUID) async throws -> ManualConfigurationDetails {
+        try await store.manualConfigurationDetails(id: id)
+    }
+
+    open func updateManualConfiguration(id: UUID, name: String, domain: String, key: String,
+        modelID: String?, upstreamAPIFormat: UpstreamAPIFormat, note: String? = nil,
+        expected: ManualConfigurationDetails? = nil) async throws {
+        guard !isMutating, !isAddingAccount else { throw AccountStoreError.accountOperationInProgress }
+        isMutating = true
+        defer { isMutating = false }
+        try await cancelUsageRefresh()
+        try await syncActiveIdentity()
+        try await store.updateManualConfiguration(id: id, name: name, domain: domain, key: key,
+            modelID: modelID, upstreamAPIFormat: upstreamAPIFormat, note: note, expected: expected)
+        let registry = try await store.loadRegistry()
+        withBatchedUpdates { apply(registry); visibleError = nil }
     }
 
     public func cancelAddingAccount() {
@@ -810,6 +892,9 @@ open class AccountController {
                 activeIdentityConfirmed = activeAccountID != nil || accounts.isEmpty
             }
         } catch {
+            let manualWasActive = accounts.first(where: { $0.id == activeAccountID })?.isManualConfiguration == true
+            if (manualWasActive || (error as? ManualConfigurationError) == .configChanged),
+               let onManualConfigurationFailure, await onManualConfigurationFailure() { return }
             withBatchedUpdates {
                 activeAccountID = nil
                 activeIdentityConfirmed = false
@@ -823,7 +908,8 @@ open class AccountController {
             stage: nil,
             titleKey: "operation_failed",
             messageKey: nil,
-            message: error.localizedDescription,
+            message: (error as? ModelListError)?.message(language: settings.language)
+                ?? error.localizedDescription,
             underlyingDescription: String(describing: error)
         )
     }

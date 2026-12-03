@@ -23,7 +23,7 @@ test('publishing requires both intact packages and matching signed feeds', async
     }
     const macSignature = crypto.sign(null, Buffer.from(mac), macKeys.privateKey).toString('base64');
     const macSize = Buffer.byteLength(mac);
-    const xml = `<rss><sparkle:version>1.2.3</sparkle:version><sparkle:shortVersionString>1.2.3</sparkle:shortVersionString><enclosure url="https://github.com/liuzhao1225/codex-account-switcher/releases/download/v1.2.3/${mac}" length="${macSize}" sparkle:edSignature="${macSignature}" /></rss>`;
+    const xml = `<rss><sparkle:version>1.2.3</sparkle:version><sparkle:shortVersionString>1.2.3</sparkle:shortVersionString><enclosure url="https://github.com/amosnothing/codex-account-switcher/releases/download/v1.2.3/${mac}" length="${macSize}" sparkle:edSignature="${macSignature}" /></rss>`;
     await fs.writeFile(path.join(dir, 'appcast.xml'), xml);
     await signWindowsUpdate(dir, 'v1.2.3', privPem, pubSpki);
 

@@ -1,15 +1,19 @@
-import SwitcherCore
 import AppKit
 import SwiftUI
+import SwitcherCore
 
 struct MenuBarPopover: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updater: AppUpdater
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var page: PopoverPage = .accounts
     @ViewState private var accountListMaxHeight = Self.accountListMaxHeight(on: NSScreen.main)
 
     var body: some View {
         VStack(spacing: 0) {
+            if let notice = model.recoveryNotice {
+                StatusNotice(text: notice, symbol: "checkmark.shield")
+            }
             if let error = model.visibleError {
                 InlineErrorBanner(
                     title: model.text(error.titleKey),
@@ -33,7 +37,7 @@ struct MenuBarPopover: View {
                     SettingsView(model: model, updater: updater) {
                         page = .accounts
                     }
-                case let .confirmSwitch(account):
+                case .confirmSwitch(let account):
                     SwitchConfirmationPage(
                         model: model,
                         account: account,
@@ -48,8 +52,17 @@ struct MenuBarPopover: View {
                     .disabled(updater.isInstalling)
                 }
             }
+            .id(page.animationKey)
+            .transition(.opacity)
         }
-        .frame(width: 400)
+        .frame(width: SwitcherDesign.width)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(SwitcherDesign.canvas)
+        .tint(SwitcherDesign.accent)
+        .accentColor(SwitcherDesign.accent)
+        .font(SwitcherDesign.body)
+        .buttonStyle(.bordered)
+        .animation(SwitcherDesign.motion(reduceMotion: reduceMotion), value: page.animationKey)
         .onAppear {
             page = model.isAddingAccount ? .manageAccounts : .accounts
             accountListMaxHeight = Self.accountListMaxHeight(
@@ -64,7 +77,11 @@ struct MenuBarPopover: View {
 
     private var accountPage: some View {
         VStack(spacing: 0) {
-            if !model.activeIdentityConfirmed {
+            accountHeader
+            if let target = model.routingTarget {
+                StatusNotice(text: model.format("routing_active", target.preferredTitle))
+            }
+            if !model.activeIdentityConfirmed && model.routingTarget == nil {
                 HStack(spacing: 8) {
                     Text(model.text("active_unconfirmed"))
                         .lineLimit(1)
@@ -73,7 +90,7 @@ struct MenuBarPopover: View {
                         page = .manageAccounts
                     }
                     .fixedSize()
-                    .disabled(model.isMutating || updater.isInstalling)
+                    .disabled((model.isMutating || model.isRoutingBusy) || updater.isInstalling)
                 }
                 .font(.caption)
                 .foregroundStyle(.orange)
@@ -83,10 +100,11 @@ struct MenuBarPopover: View {
             }
 
             if model.accounts.isEmpty {
-                Text(model.text("no_accounts"))
+                Label(model.text("no_accounts"), systemImage: "person.crop.circle.badge.plus")
+                    .font(SwitcherDesign.body)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 28)
+                    .padding(.vertical, 24)
             } else {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     CappedScrollList(
@@ -112,7 +130,9 @@ struct MenuBarPopover: View {
                         updater.checkForUpdates()
                     }
                     .buttonStyle(.link)
-                    .disabled(model.isMutating || model.isAddingAccount || updater.isInstalling)
+                    .disabled(
+                        (model.isMutating || model.isRoutingBusy) || model.isAddingAccount
+                            || updater.isInstalling)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -126,7 +146,7 @@ struct MenuBarPopover: View {
                 ) {
                     page = .manageAccounts
                 }
-                .disabled(model.isMutating || updater.isInstalling)
+                .disabled((model.isMutating || model.isRoutingBusy) || updater.isInstalling)
 
                 FooterAction(
                     title: model.text("settings"),
@@ -134,7 +154,7 @@ struct MenuBarPopover: View {
                 ) {
                     page = .settings
                 }
-                .disabled(model.isMutating)
+                .disabled((model.isMutating || model.isRoutingBusy))
 
                 FooterAction(
                     title: model.text("quit"),
@@ -149,16 +169,40 @@ struct MenuBarPopover: View {
         }
     }
 
+    private var accountHeader: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "person.2.crop.square.stack")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(SwitcherDesign.accent)
+                .frame(width: 36, height: 36)
+                .background(SwitcherDesign.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Account Switcher").font(SwitcherDesign.title)
+                Text("Codex").font(SwitcherDesign.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(model.accounts.count.formatted())
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Color.primary.opacity(0.05), in: Capsule())
+                .accessibilityLabel(model.text("accounts") + ": " + model.accounts.count.formatted())
+        }
+        .padding(SwitcherDesign.inset)
+        .background(.regularMaterial)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
     private static func accountListMaxHeight(on screen: NSScreen?) -> CGFloat? {
         // Leave space for the footer, update banner, and status messages.
         screen.map { $0.visibleFrame.height * 0.75 }
     }
 
     private func accountList(_ accounts: [AccountProfile], now: Date) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             ForEach(accounts) { account in
                 Button {
-                    if account.id == model.activeAccountID {
+                    if account.id == model.displayedActiveAccountID {
                         NSApp.keyWindow?.close()
                     } else {
                         page = .confirmSwitch(account)
@@ -169,17 +213,17 @@ struct MenuBarPopover: View {
                         usageState: model.usageStates[account.id] ?? .idle,
                         subscription: model.subscriptionSnapshots[account.id],
                         subscriptionState: model.subscriptionStates[account.id] ?? .idle,
-                        isActive: account.id == model.activeAccountID,
+                        isActive: account.id == model.displayedActiveAccountID,
                         language: model.settings.language,
                         showsFiveHourUsage: model.settings.showsFiveHourUsage,
                         now: now
                     )
                 }
-                .buttonStyle(.plain)
-                .disabled(model.isMutating || updater.isInstalling)
+                .buttonStyle(QuietButtonStyle())
+                .disabled((model.isMutating || model.isRoutingBusy) || updater.isInstalling)
             }
         }
-        .padding(8)
+        .padding(12)
     }
 }
 
@@ -188,6 +232,15 @@ private enum PopoverPage {
     case manageAccounts
     case settings
     case confirmSwitch(AccountProfile)
+
+    var animationKey: Int {
+        switch self {
+        case .accounts: 0
+        case .manageAccounts: 1
+        case .settings: 2
+        case .confirmSwitch: 3
+        }
+    }
 }
 
 private struct SwitchConfirmationPage: View {
@@ -213,10 +266,14 @@ private struct SwitchConfirmationPage: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
-                Text(model.text("switch_body"))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    model.text(
+                        account.isManualConfiguration
+                            ? (model.routingTarget == nil ? "routing_enable_body" : "routing_hot_switch_body") : "switch_body")
+                )
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 7) {
                     Button(model.text("cancel"), action: onCancel)
@@ -262,7 +319,7 @@ private struct InlineErrorBanner: View {
                     .font(.system(size: 9, weight: .semibold))
                     .frame(width: 22, height: 22)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(QuietButtonStyle())
             .accessibilityLabel(dismissTitle)
             .help(dismissTitle)
         }
@@ -299,10 +356,10 @@ private struct FooterAction: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.80)
                 .padding(.horizontal, 5)
-                .frame(maxWidth: .infinity, minHeight: 30)
+                .frame(maxWidth: .infinity, minHeight: 34)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuietButtonStyle())
         .keyboardShortcut(shortcut)
         .frame(maxWidth: .infinity)
         .background(

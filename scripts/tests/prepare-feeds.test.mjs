@@ -17,7 +17,7 @@ function generateKeyPair() {
 
 const signature = Buffer.alloc(64).toString('base64');
 const macFeedXml = tag =>
-  `<rss><channel><item><enclosure url="https://github.com/liuzhao1225/codex-account-switcher/releases/download/${tag}/Codex-Account-Switcher-macos-arm64.dmg" length="123" sparkle:edSignature="${signature}" /></item></channel></rss>`;
+  `<rss><channel><item><enclosure url="https://github.com/amosnothing/codex-account-switcher/releases/download/${tag}/Codex-Account-Switcher-macos-arm64.dmg" length="123" sparkle:edSignature="${signature}" /></item></channel></rss>`;
 
 const unifiedRelease = (tag, assets) => ({
   tag_name: tag,
@@ -70,10 +70,10 @@ test('prepareFeeds fetches multi-page GitHub releases once for both macOS and Wi
 
     assert.deepEqual(result, { mac: 'v0.3.0', windows: 'v0.3.0' });
     assert.deepEqual(requestedUrls, [
-      'https://api.github.com/repos/liuzhao1225/codex-account-switcher/releases?per_page=100&page=1',
-      'https://api.github.com/repos/liuzhao1225/codex-account-switcher/releases?per_page=100&page=2',
-      'https://github.com/liuzhao1225/codex-account-switcher/releases/download/v0.3.0/appcast.xml',
-      'https://github.com/liuzhao1225/codex-account-switcher/releases/download/v0.3.0/windows-update.json',
+      'https://api.github.com/repos/amosnothing/codex-account-switcher/releases?per_page=100&page=1',
+      'https://api.github.com/repos/amosnothing/codex-account-switcher/releases?per_page=100&page=2',
+      'https://github.com/amosnothing/codex-account-switcher/releases/download/v0.3.0/appcast.xml',
+      'https://github.com/amosnothing/codex-account-switcher/releases/download/v0.3.0/windows-update.json',
     ]);
     assert.equal(await fs.readFile(macOutput, 'utf8'), macFeedXml('v0.3.0'));
     assert.equal(await fs.readFile(windowsOutput, 'utf8'), windowsJson);

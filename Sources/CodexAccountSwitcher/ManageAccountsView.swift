@@ -1,10 +1,11 @@
-import SwitcherCore
 import SwiftUI
+import SwitcherCore
 
 struct ManageAccountsView: View {
     @ObservedObject var model: AppModel
     let onBack: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var page: ManageAccountsPage = .accounts
     @ViewState private var note = ""
     @ViewState private var noteError: String?
@@ -19,24 +20,46 @@ struct ManageAccountsView: View {
 
             Divider()
 
-            switch page {
-            case .accounts:
-                accountList
-            case let .editNote(account):
-                editNote(account)
-            case let .remove(account):
-                removePage(account)
+            Group {
+                switch page {
+                case .accounts:
+                    accountList
+                case .route(let account):
+                    routePage(account)
+                case .editManualConfiguration(let account):
+                    ManualConfigurationForm(model: model, editingID: account.id) { page = .accounts }
+                        .id(account.id)
+                case .manualConfiguration:
+                    ManualConfigurationForm(model: model) { page = .accounts }
+                case .editNote(let account):
+                    editNote(account)
+                case .remove(let account):
+                    removePage(account)
+                }
             }
+            .id(page.animationKey)
+            .transition(.opacity)
         }
+        .animation(SwitcherDesign.motion(reduceMotion: reduceMotion), value: page.animationKey)
+        .font(SwitcherDesign.body)
+        .tint(SwitcherDesign.accent)
+        .accentColor(SwitcherDesign.accent)
+        .background(SwitcherDesign.canvas)
     }
 
     private var headerTitle: String {
         switch page {
         case .accounts:
             model.text("accounts")
+        case .route:
+            model.text("start_routing")
+        case .editManualConfiguration:
+            model.text("edit_manual_configuration")
+        case .manualConfiguration:
+            model.text("add_manual_configuration")
         case .editNote:
             model.text("edit_account_note")
-        case let .remove(account):
+        case .remove(let account):
             model.format("remove_title", account.confirmationTitle)
         }
     }
@@ -45,13 +68,35 @@ struct ManageAccountsView: View {
         switch page {
         case .accounts:
             onBack()
-        case .remove, .editNote:
+        case .remove, .editNote, .manualConfiguration, .editManualConfiguration, .route:
             page = .accounts
         }
     }
 
     private var accountList: some View {
         VStack(spacing: 0) {
+            Button {
+                Task { await model.recoverCodexAccount() }
+            } label: {
+                Label(model.text("restore_official_account"), systemImage: "arrow.uturn.backward.circle")
+                    .font(.system(size: 11, weight: .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .buttonStyle(QuietButtonStyle())
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .disabled(model.isMutating || model.isRoutingBusy || model.isAddingAccount)
+            if let target = model.routingTarget {
+                HStack {
+                    Text(model.format("routing_active", target.preferredTitle)).font(.caption)
+                    Spacer()
+                    Button(model.text("return_to_direct")) { Task { await model.stopRouting() } }
+                }
+                .padding(10)
+                .disabled(model.isMutating || model.isRoutingBusy)
+                Divider()
+            }
             if model.accounts.isEmpty {
                 VStack(spacing: 7) {
                     Image(systemName: "person.crop.circle.badge.plus")
@@ -71,7 +116,7 @@ struct ManageAccountsView: View {
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Button {
                     if model.isAddingAccount {
                         model.cancelAddingAccount()
@@ -93,11 +138,23 @@ struct ManageAccountsView: View {
                     }
                     .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 8)
-                    .frame(height: 30)
+                    .frame(height: 34)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .disabled(model.isMutating && !model.isAddingAccount)
+                .buttonStyle(QuietButtonStyle())
+                .disabled((model.isMutating || model.isRoutingBusy) && !model.isAddingAccount)
+
+                Button {
+                    page = .manualConfiguration
+                } label: {
+                    Label(model.text("add_manual_configuration"), systemImage: "server.rack")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .frame(height: 34)
+                }
+                .buttonStyle(QuietButtonStyle())
+                .disabled((model.isMutating || model.isRoutingBusy) || model.isAddingAccount)
 
                 Button {
                     Task { await model.registerCurrentAccount() }
@@ -110,23 +167,44 @@ struct ManageAccountsView: View {
                     }
                     .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 8)
-                    .frame(height: 30)
+                    .frame(height: 34)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .disabled(model.isMutating || model.isAddingAccount)
+                .buttonStyle(QuietButtonStyle())
+                .disabled((model.isMutating || model.isRoutingBusy) || model.isAddingAccount)
             }
-            .padding(5)
+            .padding(12)
         }
     }
 
+    private func routePage(_ account: AccountProfile) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(model.format("routing_to", account.preferredTitle)).font(.headline)
+            Text(
+                model.text(model.routingTarget == nil ? "routing_enable_body" : "routing_hot_switch_body")
+            )
+            .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button(model.text("cancel")) { page = .accounts }
+                Button(model.text("start_routing")) {
+                    page = .accounts
+                    Task { await model.startRouting(to: account.id) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(SwitcherDesign.inset)
+        .disabled(model.isMutating || model.isRoutingBusy)
+    }
+
     private func managedRows(_ accounts: [AccountProfile]) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 6) {
             ForEach(accounts) { account in
                 managedAccountRow(account)
             }
         }
-        .padding(5)
+        .padding(12)
     }
 
     private var signInHint: some View {
@@ -169,8 +247,8 @@ struct ManageAccountsView: View {
                 .buttonStyle(.borderedProminent)
             }
         }
-        .padding(14)
-        .disabled(model.isMutating)
+        .padding(SwitcherDesign.inset)
+        .disabled((model.isMutating || model.isRoutingBusy))
     }
 
     private func removePage(_ account: AccountProfile) -> some View {
@@ -194,10 +272,10 @@ struct ManageAccountsView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
                 .frame(maxWidth: .infinity)
-                .disabled(model.isMutating)
+                .disabled((model.isMutating || model.isRoutingBusy))
             }
         }
-        .padding(14)
+        .padding(SwitcherDesign.inset)
     }
 
     private func managedAccountRow(_ account: AccountProfile) -> some View {
@@ -216,7 +294,8 @@ struct ManageAccountsView: View {
             Text(account.initials)
                 .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                 .frame(width: 28, height: 28)
-                .background(Color.primary.opacity(0.10), in: Circle())
+                .foregroundStyle(.secondary)
+                .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: title)
@@ -236,20 +315,50 @@ struct ManageAccountsView: View {
 
             Spacer(minLength: 5)
 
+            if account.isManualConfiguration, !model.activeIdentityConfirmed {
+                Button(model.text("reapply_manual_configuration")) {
+                    Task { await model.repairManualConfiguration(id: account.id) }
+                }
+                .font(.caption)
+                .disabled(model.isMutating || model.isRoutingBusy)
+            }
+            if account.isManualConfiguration {
+                Button {
+                    page = .route(account)
+                } label: {
+                    Image(systemName: "arrow.triangle.branch").frame(width: 25, height: 25)
+                }
+                .buttonStyle(QuietButtonStyle())
+                .help(model.text("route_to_here"))
+                .accessibilityLabel(model.text("route_to_here"))
+                .disabled(model.isMutating || model.isRoutingBusy || model.isAddingAccount)
+            }
             Button {
-                note = account.note ?? ""
-                noteError = nil
-                page = .editNote(account)
+                if account.isManualConfiguration {
+                    page = .editManualConfiguration(account)
+                } else {
+                    note = account.note ?? ""
+                    noteError = nil
+                    page = .editNote(account)
+                }
             } label: {
                 Image(systemName: "pencil")
                     .frame(width: 25, height: 25)
             }
-            .buttonStyle(.plain)
-            .help(model.text("edit_account_note"))
-            .accessibilityLabel(model.text("edit_account_note"))
-            .disabled(model.isMutating || model.isAddingAccount)
+            .buttonStyle(QuietButtonStyle())
+            .help(
+                model.text(
+                    account.isManualConfiguration ? "edit_manual_configuration" : "edit_account_note")
+            )
+            .accessibilityLabel(
+                model.text(
+                    account.isManualConfiguration ? "edit_manual_configuration" : "edit_account_note")
+            )
+            .disabled((model.isMutating || model.isRoutingBusy) || model.isAddingAccount)
 
-            if account.id == model.activeAccountID {
+            if account.id == model.routingTarget?.id {
+                Text(model.text("routing")).font(.system(size: 10.5)).foregroundStyle(.secondary)
+            } else if account.id == model.activeAccountID {
                 Text(model.text("active"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
@@ -260,21 +369,23 @@ struct ManageAccountsView: View {
                     Image(systemName: "trash")
                         .frame(width: 25, height: 25)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(QuietButtonStyle())
                 .help(model.format("remove_title", account.confirmationTitle))
                 .accessibilityLabel(model.format("remove_title", account.confirmationTitle))
-                .disabled(model.isMutating)
+                .disabled((model.isMutating || model.isRoutingBusy))
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .frame(minHeight: 44)
+        .padding(.vertical, 10)
+        .frame(minHeight: 52)
+        .modifier(SurfaceCard())
         .contentShape(Rectangle())
         .dropDestination(for: String.self) { items, _ in
-            guard !model.isMutating, !model.isAddingAccount,
-                  let raw = items.first, let sourceID = UUID(uuidString: raw),
-                  sourceID != account.id,
-                  model.accounts.contains(where: { $0.id == sourceID }) else { return false }
+            guard !(model.isMutating || model.isRoutingBusy), !model.isAddingAccount,
+                let raw = items.first, let sourceID = UUID(uuidString: raw),
+                sourceID != account.id,
+                model.accounts.contains(where: { $0.id == sourceID })
+            else { return false }
             Task { await model.moveAccount(id: sourceID, to: account.id) }
             return true
         }
@@ -282,9 +393,23 @@ struct ManageAccountsView: View {
 }
 
 private enum ManageAccountsPage {
+    case editManualConfiguration(AccountProfile)
+    case route(AccountProfile)
+    case manualConfiguration
     case accounts
     case remove(AccountProfile)
     case editNote(AccountProfile)
+
+    var animationKey: Int {
+        switch self {
+        case .accounts: 0
+        case .manualConfiguration: 1
+        case .editManualConfiguration: 2
+        case .route: 3
+        case .editNote: 4
+        case .remove: 5
+        }
+    }
 }
 
 struct PopoverHeader: View {
@@ -300,17 +425,18 @@ struct PopoverHeader: View {
                     .frame(width: 27, height: 27)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(QuietButtonStyle())
             .accessibilityLabel(backTitle)
             .help(backTitle)
 
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(SwitcherDesign.title)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .background(.regularMaterial)
     }
 }
 

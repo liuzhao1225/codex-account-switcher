@@ -11,19 +11,14 @@ struct SwitcherApp: App {
     @NSApplicationDelegateAdaptor(SwitcherAppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuBarPopover(model: appDelegate.model, updater: appDelegate.updater)
-        } label: {
-            MenuBarStatusLabel(model: appDelegate.model, updater: appDelegate.updater)
-        }
-        .menuBarExtraStyle(.window)
+        Settings { EmptyView() }
         .commands {
             QuitApplicationCommands(model: appDelegate.model)
         }
     }
 }
 
-private struct MenuBarStatusLabel: View {
+struct MenuBarStatusLabel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updater: AppUpdater
 
@@ -37,7 +32,7 @@ private struct MenuBarStatusLabel: View {
                     }
                 }
             if model.settings.showsMenuBarPercentage,
-               let remainingPercent = model.activeRemainingPercent {
+               let remainingPercent = model.displayedRemainingPercent {
                 Text("\(remainingPercent)%")
                     .monospacedDigit()
             }
@@ -49,7 +44,7 @@ private struct MenuBarStatusLabel: View {
     private var menuBarAccessibilityLabel: String {
         let updateStatus = updater.availableVersion.map { ", " + model.format("update_available", $0) } ?? ""
         guard model.settings.showsMenuBarPercentage,
-              let remainingPercent = model.activeRemainingPercent
+              let remainingPercent = model.displayedRemainingPercent
         else {
             return "Codex Account Switcher" + updateStatus
         }

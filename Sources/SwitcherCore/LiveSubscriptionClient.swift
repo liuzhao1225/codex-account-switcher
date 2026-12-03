@@ -160,7 +160,7 @@ public struct LiveSubscriptionClient: SubscriptionClient {
 
 /// One ephemeral session per request. All mutable state is protected by the lock;
 /// delegate callbacks and cancellation may arrive on different executors.
-private final class BoundedSubscriptionRequest: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class BoundedSubscriptionRequest: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<(Data, HTTPURLResponse), any Error>?
     private var session: URLSession?
@@ -195,8 +195,8 @@ private final class BoundedSubscriptionRequest: NSObject, URLSessionDataDelegate
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 20
-        configuration.timeoutIntervalForResource = 20
+        configuration.timeoutIntervalForRequest = request.timeoutInterval
+        configuration.timeoutIntervalForResource = request.timeoutInterval
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         let task = session.dataTask(with: request)
         self.continuation = continuation

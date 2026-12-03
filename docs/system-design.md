@@ -11,7 +11,7 @@ Sources/
 ├── SwitcherCore/             Cross-platform state, storage, switching, RPC, live subscription, auto-reset, L10n
 ├── SwitcherHost/             Typed single-pass JSON stdio bridge for Windows
 ├── SwitcherPlatform/         Win32 private ACLs, extended-length directory removal, atomic writes
-└── CodexAccountSwitcher/     macOS SwiftUI MenuBarExtra UI, AppKit Desktop controller, Sparkle updater
+└── CodexAccountSwitcher/     macOS SwiftUI UI in an AppKit status item/popover, Desktop controller, Sparkle updater
 
 windows/
 ├── CodexAccountSwitcher/     Windows WPF window & system-tray application
@@ -43,6 +43,8 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 6. `commitActiveAccountID`: Persist the new `activeAccountID` and `lastUsedAt` in `accounts.json` (restoring the previous credential if saving fails).
 7. `reopenDesktop`: Reopen Codex Desktop when installed; surface a dedicated non-fatal warning if reopen fails after activation.
 
+The macOS UI sets `SwitchService.restartDesktop` to `false`, so switching back to a browser login also leaves Codex running and shows a manual restart reminder. The shared service default and Windows handoff remain unchanged.
+
 ## 5. Isolated `codex app-server` Transport (`CodexClient`)
 
 - Every child `codex app-server` runs with:
@@ -60,3 +62,21 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 
 - `LiveSubscriptionClient` queries `https://chatgpt.com/backend-api/subscriptions` for each profile after quota reads complete. On HTTP 401 for an inactive profile, `AccountController` runs a single isolated token renewal (`account/read` with `refreshToken: true`) with a 6-hour per-profile backoff; active Desktop credentials are never rotated in the background.
 - `AutoReset` schedules reads at 10, 5, and 1 minute before expiring `codexRateLimits` credits, persists `reset_attempt` before calling `account/rateLimitResetCredit/consume`, verifies consumption via a follow-up usage read, and isolates transient failures per credit without disabling automation for other accounts.
+
+## 7. Mac Local Routing
+
+`LocalRoutingCoordinator` manages the loopback `LocalRoutingServer`, manual Desktop restart reminders on mode, model-list, or format changes, and `AccountStore`'s private `routing-state.json`. Routing preserves the direct registry identity separately from the routed target. Credential synchronization never saves local routing credentials as an upstream login. `AppModel` displays the routed target and hides the direct account's status-bar quota while routing.
+
+All macOS manual configurations enter routing through the normal account switch action. The editor has no model selection controls. Discovery preserves upstream order. `RoutedModelCatalog` creates a complete picker-visible catalog, and `AccountStore` installs its private file and root `model_catalog_json` selector together with routing credentials and state, rolling back all files on failure. A changed catalog requires a manual Desktop restart because Codex loads it at startup. Routing has no Desktop process controller and never closes or reopens Codex. The previous catalog selector is restored on exit; the generated file is removed. Old manual direct configurations and saved route baselines migrate to an official-login or signed-out fallback.
+
+Each accepted HTTP/1.1 request snapshots its upstream. The authenticated `/v1/models` endpoint forwards the selected provider's model catalog, and Responses requests retain the model requested by Codex; the first-listed upstream model is the automatic fallback when the request omits one or carries a stale model absent from the current catalog. Legacy pinned models are ignored. Only `/v1/models`, `/v1/responses`, and native `/v1/responses/compact` are handled; arbitrary proxy destinations and ambiguous/chunked request framing are rejected. Responses are forwarded incrementally with downstream backpressure, bounded buffering, redirect blocking, cancellation, and idle timeouts. `ChatCompletionsBridge` maps Responses inputs to Chat messages/tools and reconstructs Responses JSON/SSE events, including text, reasoning summaries, tool arguments, usage, and incomplete status. Unsupported protocol semantics fail explicitly.
+
+On ordinary exit, direct files are restored before recording suspended routing mode. Restart keeps the endpoint and local credential stable; direct edits made while suspended are adopted as the new restoration baseline. Active external edits block restoration. Recovery writes are private and individually atomic, with rollback on failure; interrupted writes are recovered only when files match known original/installed values.
+
+## 8. Mac Official Login Recovery
+
+Before leaving an active browser login for manual or routed credentials, AccountStore saves a private credential/configuration snapshot. Emergency recovery prefers the profile's latest matching saved credentials, falls back to the snapshot, privately backs up the replaced files, and restores credentials, baseline configuration, and registry identity with rollback on write failure. Manual profiles remain saved. The Mac UI leaves Desktop running, stops routing after successful restoration, and asks the user to restart Codex manually. It also offers a recovery button. Active manual identity/configuration failures and current-upstream 401/403 responses trigger recovery; obsolete in-flight upstream failures and local-token rejection do not. Direct network failures are not observed. Recovery requires a previously saved browser login and cannot renew revoked credentials.
+
+## 9. Mac Menu Bar Window Ownership
+
+`MenuBarController` owns an `NSStatusItem` and transient `NSPopover`. SwiftUI renders the status label and page contents; `NSHostingController.sizingOptions = [.preferredContentSize]` reports page-size changes to the native popover, including shrinkage after leaving a long page. The native window also has an opaque window background. This avoids relying on MenuBarExtra window sizing and on an opaque inner child to cover unused outer-window space. Regression tests show a real AppKit popover in light/dark appearance, cycle tall and short pages, check native window/content dimensions and opacity, and capture native view pixels.

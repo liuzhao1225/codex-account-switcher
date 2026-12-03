@@ -47,6 +47,9 @@ public sealed class CoreClient : IAccountClient, IAsyncDisposable
         Guid? targetAccountID = null)
         => SendAsync(new { command, accountID, value, language, targetAccountID });
 
+    public Task AddManualConfigurationAsync(string configurationName, string domain, string apiKey)
+        => SendAsync(new { command = "addManualConfiguration", configurationName, domain, apiKey });
+
     public Task SetAccountNoteAsync(Guid accountID, string note)
         => SendAsync(new { command = "setAccountNote", accountID, note });
 

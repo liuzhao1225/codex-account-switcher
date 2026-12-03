@@ -1,5 +1,8 @@
 import Foundation
 import Testing
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
 @testable import SwitcherCore
 @testable import SwitcherHost
 
@@ -222,6 +225,68 @@ struct BackgroundPollingAndSettingsTests {
 
         let burstSnapshots = try collector.drain().filter { $0.kind == "snapshot" }
         #expect(burstSnapshots.count == 1)
+    }
+
+    @Test(arguments: [200, 401])
+    func hostValidatesManualConfigurationWithoutReturningTheKey(status: Int) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "manual-host-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let collector = HostLineCollector()
+        let client = ModelListClient { request in
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-secret")
+            let url = try #require(request.url)
+            return (
+                Data(#"{"data":[{"id":"test-model"}]}"#.utf8),
+                try #require(
+                    HTTPURLResponse(
+                        url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+            )
+        }
+        let host = Host(
+            environment: [
+                "CODEX_SWITCHER_DATA_HOME": root.appendingPathComponent("data").path,
+                "CODEX_HOME": root.appendingPathComponent("active").path,
+            ],
+            manualConfigurationClient: client,
+            writeOutput: { collector.append($0) })
+        defer { host.shutdown() }
+        host.accept(#"{"id":1,"command":"initialize"}"#)
+        await host.waitForIdle()
+        _ = try collector.drain()
+        host.accept(
+            #"{"id":2,"command":"addManualConfiguration","configurationName":"Gateway","domain":"example.test","apiKey":"fixture-secret"}"#
+        )
+        await host.waitForIdle()
+        let messages = try collector.drain()
+        #expect(
+            messages.contains {
+                $0.kind == "completed" && $0.id == 2 && ($0.error == nil) == (status == 200)
+            })
+        if status == 200 {
+            #expect(
+                messages.last(where: { $0.kind == "snapshot" })?.state?.accounts.first?.title
+                    == "Gateway")
+            #expect(host.controller?.accounts.first?.apiBaseURL == "https://example.test/v1")
+        } else {
+            #expect(host.controller?.accounts.isEmpty == true)
+            #expect(
+                messages.contains {
+                    $0.kind == "completed" && $0.id == 2 && $0.error?.contains("401/403") == true
+                })
+        }
+        #expect(!messages.contains { $0.error?.contains("fixture-secret") == true })
+        #expect(host.controller?.activeAccountID == nil)
+        host.accept(
+            #"{"id":3,"command":"addManualConfiguration","configurationName":"Bad","domain":"example.test"}"#
+        )
+        await host.waitForIdle()
+        #expect(
+            try collector.drain().contains {
+                $0.kind == "completed" && $0.id == 3 && $0.error != nil
+            })
+        #expect(host.controller?.accounts.count == (status == 200 ? 1 : 0))
     }
 
     @Test func hostHandlesAccountNotesLowUsageThresholdAndLowUsageEnvelope() async throws {

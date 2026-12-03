@@ -31,7 +31,7 @@ struct MenuBarPopoverTests {
 
             let firstSize = host.sizeThatFits(in: NSSize(width: 400, height: 0))
             heights[count] = firstSize.height
-            for proposal in [manageSize, settingsSize, maximumSize] {
+            for proposal in [manageSize, settingsSize, maximumSize, NSSize(width: 400, height: firstSize.height + 600)] {
                 let size = host.sizeThatFits(in: proposal)
                 #expect(abs(size.height - firstSize.height) < 1)
                 #expect(size.width == 400)
@@ -68,6 +68,35 @@ struct MenuBarPopoverTests {
         #expect(abs(height(large) - height(five)) < 1)
         let reopened = AccountStore(baseURL: root.appending(path: "large/store"), activeHomeURL: root.appending(path: "large/home"))
         #expect(try await reopened.loadSettings().popoverAccountRows == .five)
+    }
+
+    @Test func rootRenderingRejectsExcessWindowHeight() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "popover-excess-height-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try await makeModel(root: root, accountCount: 3)
+        let renderer = ImageRenderer(content: MenuBarPopover(model: model, updater: AppUpdater()))
+        renderer.scale = 1
+        renderer.proposedSize = ProposedViewSize(width: 400, height: nil)
+        let ideal = try #require(renderer.cgImage).height
+        renderer.proposedSize = ProposedViewSize(width: 400, height: CGFloat(ideal + 600))
+        #expect(try #require(renderer.cgImage).height == ideal)
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func popoverBackgroundIsOpaqueAcrossItsEntireBounds(colorScheme: ColorScheme) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "popover-opacity-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try await makeModel(root: root, accountCount: 0)
+        let renderer = ImageRenderer(content: MenuBarPopover(model: model, updater: AppUpdater())
+            .environment(\.colorScheme, colorScheme))
+        renderer.proposedSize = ProposedViewSize(width: 400, height: nil)
+        renderer.scale = 1
+        let image = try #require(renderer.cgImage)
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        for (x, y) in [(1, 1), (image.width / 2, image.height / 2), (image.width - 2, image.height - 2)] {
+            let color = try #require(bitmap.colorAt(x: x, y: y))
+            #expect(color.alphaComponent > 0.99)
+        }
     }
 
     private func makeModel(root: URL, accountCount: Int) async throws -> AppModel {

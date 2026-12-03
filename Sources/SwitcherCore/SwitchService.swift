@@ -19,9 +19,12 @@ public struct SwitchService: SwitchServicing {
     public let desktop: any DesktopControlling
     public let store: any AccountStoring
     public let codex: any CodexIdentityReading
+    public let restartDesktop: Bool
 
-    public init(desktop: any DesktopControlling, store: any AccountStoring, codex: any CodexIdentityReading) {
+    public init(desktop: any DesktopControlling, store: any AccountStoring, codex: any CodexIdentityReading,
+                restartDesktop: Bool = true) {
         self.desktop = desktop; self.store = store; self.codex = codex
+        self.restartDesktop = restartDesktop
     }
 
     public func switchAccount(to targetID: UUID) async throws {
@@ -53,7 +56,7 @@ public struct SwitchService: SwitchServicing {
         }
 
         do {
-            try await desktop.closeDesktop()
+            if restartDesktop { try await desktop.closeDesktop() }
         } catch {
             throw OperationError.stage(.closeDesktop, error)
         }
@@ -102,7 +105,7 @@ public struct SwitchService: SwitchServicing {
         }
 
         do {
-            try await desktop.reopenDesktop()
+            if restartDesktop { try await desktop.reopenDesktop() }
         } catch {
             throw OperationError.stage(.reopenDesktop, error)
         }

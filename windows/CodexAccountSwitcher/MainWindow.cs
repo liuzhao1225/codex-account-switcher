@@ -68,7 +68,7 @@ public sealed class MainWindow : Window
         MaxHeight = SystemParameters.WorkArea.Height - 24;
         client.Changed += OnExternalChanged; this.native.Changed += OnExternalChanged;
         IsVisibleChanged += (_, _) => { if (IsVisible) stalenessTimer.Start(); else stalenessTimer.Stop(); };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !IsBusy && page != "accounts") { Navigate(page is "remove" or "note" ? "manage" : "accounts"); e.Handled = true; } };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !IsBusy && page != "accounts") { Navigate(page is "remove" or "note" or "manual" ? "manage" : "accounts"); e.Handled = true; } };
         Closing += (_, e) => {
             if (closingForExit) return;
             e.Cancel = true;
@@ -82,7 +82,7 @@ public sealed class MainWindow : Window
 
     private void OnExternalChanged()
     {
-        if (page == "note") return;
+        if (page is "note" or "manual") return;
         if (isDragging || activeComboBoxes.Any(box => box.IsDropDownOpen)) {
             pendingBackgroundRender = true;
             return;
@@ -157,17 +157,18 @@ public sealed class MainWindow : Window
             heading.Margin = new Thickness(20, 16, 20, 16); body.Children.Add(heading);
         } else {
             var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 16, 20, 16) };
-            header.Children.Add(Button("", () => Navigate(page is "remove" or "note" ? "manage" : "accounts"), "\uE72B"));
+            header.Children.Add(Button("", () => Navigate(page is "remove" or "note" or "manual" ? "manage" : "accounts"), "\uE72B"));
             AutomationProperties.SetName(header.Children[0], T("back"));
             var title = target != null && page is "switch" or "remove"
                 ? T(page + "_title").Replace("%@", target.Profile.ConfirmationTitle)
-                : T(page switch { "settings" => "settings", "note" => "edit_account_note", _ => "accounts" });
+                : T(page switch { "settings" => "settings", "note" => "edit_account_note", "manual" => "add_manual_configuration", _ => "accounts" });
             var heading = Text(title, 20, bold: true); heading.Margin = new Thickness(12, 0, 0, 0); header.Children.Add(heading);
             body.Children.Add(header);
         }
         if (page is "switch" or "remove") Confirmation(body);
         else if (page == "settings") Settings(body);
         else if (page == "note" && target is { } edited) EditNote(body, edited.Profile);
+        else if (page == "manual") ManualConfiguration(body);
         else Accounts(body, page == "manage");
         var viewer = new ScrollViewer {
             Content = body,
@@ -220,6 +221,10 @@ public sealed class MainWindow : Window
             name.ToolTip = title;
             if (manage) {
                 details.Children.Add(name);
+            } else if (row.Profile.ApiBaseURL is { } baseURL) {
+                details.Children.Add(name);
+                details.Children.Add(Text(baseURL, 11, muted: true));
+                details.Children.Add(Text(T("manual_usage_unavailable"), 10.5, muted: true));
             } else {
                 var reset = Text(row.Usage != null && !State.Settings.ShowsFiveHourUsage ? Reset(row.Usage.ResetsAt) : "", 10.5, muted: true);
                 reset.Margin = new Thickness(7, 0, 0, 0); details.Children.Add(Pair(name, reset));
@@ -321,7 +326,48 @@ public sealed class MainWindow : Window
             actions.Children.Add(addRow);
             var register = Button(T("register_current_account"), () => _ = Run("register"));
             register.IsEnabled &= !State.IsAddingAccount; register.HorizontalAlignment = HorizontalAlignment.Left;
-            actions.Children.Add(register); body.Children.Add(actions);
+            actions.Children.Add(register);
+            var manual = Button(T("add_manual_configuration"), () => Navigate("manual"));
+            manual.IsEnabled &= !State.IsAddingAccount;
+            manual.HorizontalAlignment = HorizontalAlignment.Left;
+            manual.Margin = new Thickness(0, 8, 0, 0);
+            actions.Children.Add(manual);
+            body.Children.Add(actions);
+        }
+    }
+
+    private void ManualConfiguration(StackPanel body)
+    {
+        var form = new StackPanel { Margin = new Thickness(20, 0, 20, 20) };
+        var name = new TextBox { MinHeight = 30, Margin = new Thickness(0, 4, 0, 8) };
+        var domain = new TextBox { MinHeight = 30, Margin = new Thickness(0, 4, 0, 8) };
+        var key = new PasswordBox { MinHeight = 30, Margin = new Thickness(0, 4, 0, 8) };
+        AutomationProperties.SetName(name, T("configuration_name"));
+        AutomationProperties.SetName(domain, T("api_base_url"));
+        AutomationProperties.SetName(key, T("api_key"));
+        form.Children.Add(Text(T("configuration_name"))); form.Children.Add(name);
+        form.Children.Add(Text(T("api_base_url"))); form.Children.Add(domain);
+        form.Children.Add(Text(T("api_key"))); form.Children.Add(key);
+        var hint = Text(T("manual_configuration_hint"), 11, muted: true);
+        hint.TextWrapping = TextWrapping.Wrap; form.Children.Add(hint);
+        var error = Text("", 11); error.TextWrapping = TextWrapping.Wrap; form.Children.Add(error);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        actions.Children.Add(Button(T("cancel"), () => { key.Clear(); Navigate("manage"); }));
+        var save = Button(T("save_manual_configuration"), () => _ = SaveAsync());
+        save.IsDefault = true; save.Margin = new Thickness(8, 0, 0, 0); actions.Children.Add(save);
+        form.Children.Add(actions); body.Children.Add(form);
+        name.Loaded += (_, _) => name.Focus();
+
+        async Task SaveAsync()
+        {
+            form.IsEnabled = false;
+            try {
+                await client.AddManualConfigurationAsync(name.Text, domain.Text, key.Password);
+                key.Clear(); Navigate("manage");
+            } catch (Exception ex) {
+                error.Text = ex.Message; form.IsEnabled = true;
+            }
         }
     }
 

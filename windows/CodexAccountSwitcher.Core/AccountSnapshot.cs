@@ -6,6 +6,7 @@ namespace CodexAccountSwitcher.Core;
 // Wire DTOs only. Account policy and storage live in Sources/SwitcherCore.
 public sealed record Profile(Guid Id, string DisplayName, string? Email, string? Note = null)
 {
+    public string? ApiBaseURL { get; init; }
     private string? NormalizedNote => string.IsNullOrWhiteSpace(Note) ? null : Note.Trim();
     public string PreferredTitle => NormalizedNote ?? (string.IsNullOrEmpty(Email) ? DisplayName : Email);
     public string? LabeledEmail => NormalizedNote != null && !string.IsNullOrEmpty(Email) ? Email : null;
@@ -147,6 +148,8 @@ public interface IAccountClient
 {
     AccountSnapshot State { get; }
     event Action? Changed;
+    Task AddManualConfigurationAsync(string configurationName, string domain, string apiKey)
+        => Task.FromException(new NotSupportedException("Manual configurations are not supported by this client."));
     Task SetAccountNoteAsync(Guid accountID, string note);
     Task SetLowUsageThresholdAsync(int? threshold);
     Task CommandAsync(string command, Guid? accountID = null, bool? value = null, string? language = null,

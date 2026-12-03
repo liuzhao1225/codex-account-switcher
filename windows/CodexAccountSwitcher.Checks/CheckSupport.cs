@@ -2,16 +2,16 @@ namespace CodexAccountSwitcher.Checks;
 
 internal static class CheckSupport
 {
-    public const string CrossLangPublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEkeWTKfZIKx3GnWkh5xBlkyWt10Uhd7iJ0vnjlxDR8Ola1nSSc+wDED/iA8UNoy9bDrU7lHQCfN5dZo5MFByp7A==";
+    public const string CrossLangPublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGBuhhi2c2+6eDt/rRjGACbfpLAazsyTr2dYAWO8CJXDBA7nqXRGqB8XpDyNLUf5uet1BGlEVOma0L6rp3PqzVA==";
     public const string CrossLangManifestJson = """
         {
           "version": "0.2.1",
           "tag": "v0.2.1",
-          "url": "https://github.com/liuzhao1225/codex-account-switcher/releases/download/v0.2.1/Codex-Account-Switcher-windows-x64.exe",
+          "url": "https://github.com/amosnothing/codex-account-switcher/releases/download/v0.2.1/Codex-Account-Switcher-windows-x64.exe",
           "size": 123456,
           "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "releaseNotesUrl": "https://github.com/liuzhao1225/codex-account-switcher/releases/tag/v0.2.1",
-          "signature": "ejLJeqnLSWnne4afPqt0SqG+CuCuSf+JHyuSA8AmO+WVkOiwAEijmvx4XyjNK3HuOQfBq03c+0iuJwHO2BQr1g=="
+          "releaseNotesUrl": "https://github.com/amosnothing/codex-account-switcher/releases/tag/v0.2.1",
+          "signature": "E8/AxxJlHg0GOr2Zv1/+7wo8HMnPRHG+YdvRYQsCjL2upOy1nZZBN+beowCyq6/xbig/ot6JhWyqzfJnv7SXOA=="
         }
         """;
 

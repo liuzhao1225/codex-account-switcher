@@ -1,5 +1,5 @@
-import SwitcherCore
 import SwiftUI
+import SwitcherCore
 
 struct AccountRow: View {
     private static let isoDayFormatter: DateFormatter = {
@@ -32,8 +32,22 @@ struct AccountRow: View {
         HStack(alignment: .center, spacing: 10) {
             Text(account.initials)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .frame(width: 30, height: 30)
-                .background(Color.primary.opacity(0.10), in: Circle())
+                .foregroundStyle(isActive ? SwitcherDesign.accent : Color.secondary)
+                .frame(width: 34, height: 34)
+                .background(
+                    isActive ? SwitcherDesign.accent.opacity(0.10) : Color.primary.opacity(0.055),
+                    in: RoundedRectangle(cornerRadius: 9)
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    if isActive {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(SwitcherDesign.accent)
+                            .background(SwitcherDesign.canvas, in: Circle())
+                            .offset(x: 3, y: 3)
+                            .accessibilityHidden(true)
+                    }
+                }
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -62,33 +76,47 @@ struct AccountRow: View {
                         .help(email)
                 }
 
-                usageContent
-                HStack(spacing: 8) {
-                    Text(presentation.primaryText(at: now, language: language, formatDay: subscriptionDate))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.9)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(presentation.needsUpdate(at: now) ? Color.orange : Color.secondary)
-                        .help(subscriptionDetail)
-                        .accessibilityHint(subscriptionDetail)
-                    if let usage = usageState.displayedUsage {
-                        Text(resetCreditsText(for: usage))
-                            .fixedSize(horizontal: true, vertical: false)
+                if let baseURL = account.apiBaseURL {
+                    Text(verbatim: baseURL).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(
+                        baseURL)
+                    Text(L10n.string("manual_usage_unavailable", language: language))
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    usageContent
+                    HStack(spacing: 8) {
+                        Text(presentation.primaryText(at: now, language: language, formatDay: subscriptionDate))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .foregroundStyle(presentation.needsUpdate(at: now) ? Color.orange : Color.secondary)
+                            .help(subscriptionDetail)
+                            .accessibilityHint(subscriptionDetail)
+                        if let usage = usageState.displayedUsage {
+                            Text(resetCreditsText(for: usage))
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
+                    .font(.system(size: 10.5).monospacedDigit())
+                    .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 10.5).monospacedDigit())
-                .foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(minHeight: 50)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
         .background(
             rowBackground,
-            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            in: RoundedRectangle(cornerRadius: SwitcherDesign.radius, style: .continuous)
         )
+        .overlay {
+            RoundedRectangle(cornerRadius: SwitcherDesign.radius)
+                .strokeBorder(
+                    isActive ? SwitcherDesign.accent.opacity(0.24) : SwitcherDesign.border, lineWidth: 1
+                )
+                .allowsHitTesting(false)
+        }
         .onHover { isHovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -101,12 +129,12 @@ struct AccountRow: View {
             Text("\(text("usage")) -")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
-        case let .unavailable(message):
+        case .unavailable(let message):
             Text(text("usage_unavailable"))
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
                 .help(message)
-        case let .loaded(usage), let .stale(usage, _):
+        case .loaded(let usage), .stale(let usage, _):
             if showsFiveHourUsage {
                 expandedUsageContent(usage)
             } else {
@@ -139,7 +167,8 @@ struct AccountRow: View {
     private func expandedUsageContent(_ usage: WeeklyUsage) -> some View {
         VStack(spacing: 5) {
             if let remaining = usage.fiveHourRemainingPercent,
-               let resetsAt = usage.fiveHourResetsAt {
+                let resetsAt = usage.fiveHourResetsAt
+            {
                 limitRow(
                     title: text("five_hour"),
                     remainingPercent: remaining,
@@ -188,9 +217,9 @@ struct AccountRow: View {
 
     private var rowBackground: Color {
         if isActive {
-            return Color.accentColor.opacity(0.10)
+            return SwitcherDesign.accent.opacity(isHovering ? 0.13 : 0.08)
         }
-        return Color.primary.opacity(isHovering ? 0.055 : 0)
+        return Color.primary.opacity(isHovering ? 0.055 : 0.018)
     }
 
     private func warningIcon(_ message: String) -> some View {
@@ -223,7 +252,9 @@ struct AccountRow: View {
         case .italian:
             Locale(identifier: "it_IT")
         case .system:
-            switch L10n.systemLanguage(for: Locale.preferredLanguages.first ?? Locale.autoupdatingCurrent.identifier) {
+            switch L10n.systemLanguage(
+                for: Locale.preferredLanguages.first ?? Locale.autoupdatingCurrent.identifier)
+            {
             case .simplifiedChinese: Locale(identifier: "zh_CN")
             case .italian: Locale(identifier: "it_IT")
             case .english, .system: .autoupdatingCurrent
@@ -240,7 +271,8 @@ struct AccountRow: View {
     }
 
     private func resetText(for resetsAt: Date, includesDate: Bool) -> String {
-        let date = includesDate
+        let date =
+            includesDate
             ? resetsAt.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(dateLocale))
             : resetsAt.formatted(.dateTime.hour().minute().locale(dateLocale))
         return "\(text("resets")) \(date)"
@@ -256,12 +288,12 @@ private struct UsageBar: View {
                 Capsule()
                     .fill(Color.primary.opacity(0.12))
                 Capsule()
-                    .fill(Color.accentColor)
+                    .fill(SwitcherDesign.accent)
                     .frame(width: geometry.size.width * fraction)
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 3)
+        .frame(height: 4)
     }
 
     private var fraction: CGFloat {
