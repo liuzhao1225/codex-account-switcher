@@ -148,12 +148,12 @@ struct CodexExecutableLocatorTests {
 
         let clock = ContinuousClock()
         let start = clock.now
-        await #expect(throws: CodexClientError.timeout) {
-            _ = try await CodexExecutableLocator().launchConfigurationAsync(
-                environment: ["SHELL": "/bin/sh", "HOME": root.path, "PATH": "/usr/bin:/bin"],
-                shellTimeout: .milliseconds(200)
-            )
-        }
+        // The probe times out, then the locator falls back to the inherited PATH; with no codex
+        // anywhere the outcome is executableNotFound (or a Desktop-bundled CLI on dev machines).
+        _ = try? await CodexExecutableLocator().launchConfigurationAsync(
+            environment: ["SHELL": "/bin/sh", "HOME": root.path, "PATH": "/usr/bin:/bin"],
+            shellTimeout: .milliseconds(200)
+        )
         #expect(start.duration(to: clock.now) < .seconds(3))
         #expect(FileManager.default.fileExists(atPath: startedFile.path))
     }
@@ -232,6 +232,61 @@ struct CodexExecutableLocatorTests {
         #expect(launch.executable == executable)
         #expect(launch.environment["PATH"] == expectedPATH)
         #expect(launch.environment["CODEX_CLI_PATH"] == executable.path)
+    }
+
+    private static func fallbackFixture(shellBody: String) throws -> (root: URL, shell: String, bin: URL, codex: URL) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("codex-shell-fallback-\(UUID())")
+        let bin = root.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let codex = bin.appendingPathComponent("codex")
+        let shell = root.appendingPathComponent("fake-shell")
+        for (url, body) in [(codex, "#!/bin/sh\nexit 0\n"), (shell, "#!/bin/sh\n\(shellBody)\n")] {
+            try Data(body.utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+        }
+        return (root, shell.path, bin, codex)
+    }
+
+    @Test func loginShellTimeoutFallsBackToInheritedPATH() async throws {
+        let f = try Self.fallbackFixture(shellBody: "exec sleep 30")
+        defer { try? FileManager.default.removeItem(at: f.root) }
+        let launch = try await CodexExecutableLocator().launchConfigurationAsync(
+            environment: ["SHELL": f.shell, "HOME": f.root.path, "PATH": "\(f.bin.path):/usr/bin:/bin"],
+            shellTimeout: .milliseconds(200)
+        )
+        #expect(launch.executable == f.codex)
+        #expect(launch.environment["CODEX_CLI_PATH"] == nil)
+    }
+
+    @Test func loginShellFailureFallsBackAndAugmentsPATH() async throws {
+        let f = try Self.fallbackFixture(shellBody: "exit 3")
+        defer { try? FileManager.default.removeItem(at: f.root) }
+        let inherited = "\(f.bin.path):/usr/bin:/bin"
+        let launch = try await CodexExecutableLocator().launchConfigurationAsync(
+            environment: ["SHELL": f.shell, "HOME": f.root.path, "PATH": inherited]
+        )
+        #expect(launch.executable == f.codex)
+        #expect(launch.environment["PATH"] == inherited + ":/opt/homebrew/bin:/usr/local/bin")
+
+        // Directories already on PATH are not appended twice.
+        let withBrew = "\(f.bin.path):/opt/homebrew/bin:/usr/bin"
+        let again = try await CodexExecutableLocator().launchConfigurationAsync(
+            environment: ["SHELL": f.shell, "HOME": f.root.path, "PATH": withBrew]
+        )
+        #expect(again.environment["PATH"] == withBrew + ":/usr/local/bin")
+    }
+
+    @Test func loginShellFallbackStillPropagatesCancellation() async throws {
+        let f = try Self.fallbackFixture(shellBody: "exec sleep 30")
+        defer { try? FileManager.default.removeItem(at: f.root) }
+        let env = ["SHELL": f.shell, "HOME": f.root.path, "PATH": "\(f.bin.path):/usr/bin:/bin"]
+        let task = Task {
+            try await CodexExecutableLocator().launchConfigurationAsync(environment: env, shellTimeout: .seconds(10))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        task.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
     }
 
     private static func terminateRecordedProcess(at pidFile: URL) {
