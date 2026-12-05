@@ -490,6 +490,24 @@ struct AccountControllerTests {
         #expect(await fixture.client.consumeCalls == 1)
     }
 
+    @Test func resetNowSkipsCreditWithUnresolvedAttempt() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(3600))
+        await fixture.model.start()
+        let account = try #require(fixture.model.accounts.first)
+        try await fixture.store.appendResetExpiryLog([ResetExpiryEvent(
+            resetAttempted: true, timestamp: Date(), event: "reset_attempt", profileID: account.id,
+            creditID: "fixture-credit", expiresAt: Date().addingTimeInterval(3600), idempotencyKey: UUID().uuidString)])
+
+        await fixture.model.resetNow(accountID: account.id)
+
+        #expect(await fixture.client.consumeCalls == 0)
+        #expect(fixture.model.visibleError?.message == fixture.model.text("reset_now_unconfirmed"))
+        #expect(!fixture.model.isMutating)
+    }
+
     @Test func resetNowWithoutAvailableCreditReportsError() async throws {
         let fixture = try ControllerFixture()
         defer { fixture.clean() }

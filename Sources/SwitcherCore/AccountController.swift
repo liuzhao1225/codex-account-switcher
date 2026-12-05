@@ -75,6 +75,7 @@ open class AccountController {
     private var autoReset: AutoReset?
     private var resetExpiryTask: Task<Void, Never>?
     private var hasPendingResetCheck = false
+    // Defense in depth: resetNow already serializes against auto-reset via isMutating + cancelUsageRefresh.
     private var inFlightResetCredits: Set<String> = []
 
     public var resetExpiryLogURL: URL { store.resetExpiryLogURL }
@@ -627,12 +628,17 @@ open class AccountController {
             try await syncActiveIdentity()
             let usage = try await codex.readWeeklyUsage(profileHome: await store.profileHome(id: profile.id))
             let now = Date()
-            guard let credit = (usage.resetCredits ?? [])
-                .filter({ $0.status == "available" && $0.resetType == "codexRateLimits" && ($0.expiresAt ?? .distantFuture) > now })
-                .min(by: { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) })
-            else {
-                visibleError = OperationError(stage: nil, titleKey: "operation_failed", messageKey: "reset_now_no_credit",
-                    message: text("reset_now_no_credit"), underlyingDescription: nil)
+            // The persisted log is the source of truth for credits that were already attempted.
+            let tracker: AutoReset
+            if let autoReset { tracker = autoReset } else { tracker = AutoReset(history: try await store.loadResetExpiryLog()) }
+            let candidates = (usage.resetCredits ?? []).filter {
+                $0.status == "available" && $0.resetType == "codexRateLimits" && ($0.expiresAt ?? .distantFuture) > now
+            }
+            let untried = candidates.filter { !tracker.isStopped(profileID: profile.id, creditID: $0.id) }
+            guard let credit = untried.min(by: { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }) else {
+                let key = candidates.isEmpty ? "reset_now_no_credit" : "reset_now_unconfirmed"
+                visibleError = OperationError(stage: nil, titleKey: "operation_failed", messageKey: key,
+                    message: text(key), underlyingDescription: nil)
                 return
             }
             visibleError = nil
@@ -696,8 +702,7 @@ open class AccountController {
                       !Task.isCancelled else { return }
                 guard let creditID = checkpoint.creditID, let expiry = checkpoint.expiresAt,
                       expiry > Date(),
-                      latestUsage?.resetCredits?.contains(where: { $0.id == creditID && $0.status == "available" }) == true,
-                      autoReset?.isStopped(profileID: profile.id, creditID: creditID) != true
+                      latestUsage?.resetCredits?.contains(where: { $0.id == creditID && $0.status == "available" }) == true
                 else { continue }
                 let generation = tracker.generation
                 switch try await consumeCredit(

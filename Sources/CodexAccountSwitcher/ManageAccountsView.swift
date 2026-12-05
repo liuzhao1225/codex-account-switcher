@@ -224,7 +224,7 @@ struct ManageAccountsView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .frame(maxWidth: .infinity)
-                .disabled(model.isMutating)
+                .disabled(model.isMutating || model.isAddingAccount)
             }
         }
         .padding(14)
