@@ -7,6 +7,21 @@ struct AutoSwitchSettingsTests {
         #expect(AppSettings.default.autoSwitchThreshold == nil)
         let legacy = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"language":"english"}"#.utf8))
         #expect(legacy.autoSwitchThreshold == nil)
+        #expect(legacy.autoSwitchWeeklyThreshold == nil)
+    }
+
+    @Test func weeklyThresholdDecodeRange() throws {
+        let settings = try JSONDecoder().decode(
+            AppSettings.self, from: Data(#"{"autoSwitchThreshold":5,"autoSwitchWeeklyThreshold":20}"#.utf8)
+        )
+        #expect(settings.autoSwitchWeeklyThreshold == 20)
+        for invalid in [0, 100] {
+            #expect(throws: DecodingError.self) {
+                _ = try JSONDecoder().decode(
+                    AppSettings.self, from: Data(#"{"autoSwitchWeeklyThreshold":\#(invalid)}"#.utf8)
+                )
+            }
+        }
     }
 
     @Test func autoSwitchThresholdDecodeRange() throws {
@@ -42,6 +57,93 @@ struct AutoSwitchControllerTests {
         #expect(try await fixture.store.loadSettings().autoSwitchThreshold == 30)
         try await fixture.model.setAutoSwitchThreshold(nil)
         #expect(fixture.model.settings.autoSwitchThreshold == nil)
+        await fixture.finish()
+    }
+
+    @Test func weeklySetterValidatesAndKeepsValueWhenMainTurnsOff() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        try await fixture.start(threshold: 5)
+        do {
+            try await fixture.model.setAutoSwitchWeeklyThreshold(0)
+            Issue.record("weekly threshold 0 was accepted")
+        } catch let error as OperationError {
+            #expect(error.messageKey == "auto_switch_invalid_threshold")
+        }
+        try await fixture.model.setAutoSwitchWeeklyThreshold(20)
+        try await fixture.model.setAutoSwitchThreshold(nil)
+        #expect(try await fixture.store.loadSettings().autoSwitchWeeklyThreshold == 20)
+        await fixture.finish()
+    }
+
+    @Test func weeklyThresholdTriggersWhileFiveHourIsHigh() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(95, weekly: 15) }
+        try await fixture.start(threshold: 5, weeklyThreshold: 20)
+        await fixture.settle()
+        #expect(fixture.committed == [fixture.b])
+        await fixture.finish()
+    }
+
+    @Test func weeklyFallsBackToMainThreshold() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(95, weekly: 10) }
+        try await fixture.start(threshold: 10)
+        await fixture.settle()
+        #expect(fixture.committed == [fixture.b])
+        await fixture.finish()
+    }
+
+    @Test func weeklyThresholdEqualTriggersAndAboveDoesNot() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(95, weekly: 21) }
+        try await fixture.start(threshold: 5, weeklyThreshold: 20)
+        await fixture.settle()
+        #expect(fixture.committed.isEmpty)
+
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(95, weekly: 20) }
+        await fixture.refresh()
+        #expect(fixture.committed == [fixture.b])
+        await fixture.finish()
+    }
+
+    @Test func candidateMustClearWeeklyThreshold() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with {
+            $0.usage[fixture.a] = fixture.usage(3, weekly: 80)
+            $0.usage[fixture.b] = fixture.usage(90, weekly: 18)   // weekly under the weekly threshold
+            $0.usage[fixture.c] = fixture.usage(15, weekly: 25)   // lower bottleneck, but clears both
+        }
+        try await fixture.start(threshold: 5, weeklyThreshold: 20)
+        await fixture.settle()
+        #expect(fixture.committed == [fixture.c])
+        await fixture.finish()
+    }
+
+    @Test func fiveHourRecoveryDoesNotRearmWhileWeeklyIsLow() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with {
+            $0.usage[fixture.a] = fixture.usage(90)
+            $0.usage[fixture.b] = fixture.usage(3, weekly: 10)
+            $0.usage[fixture.c] = fixture.usage(90)
+        }
+        try await fixture.start(threshold: 5, weeklyThreshold: 20)
+        await fixture.settle()
+        await fixture.model.switchAccount(to: fixture.b)   // manual switch to a low account disarms
+        await fixture.settle()
+
+        // 5h recovers but weekly stays low: still low, so no re-arm and no switch.
+        fixture.env.with { $0.usage[fixture.b] = fixture.usage(100, weekly: 10) }
+        await fixture.refresh()
+        fixture.env.with { $0.usage[fixture.b] = fixture.usage(3, weekly: 10) }
+        await fixture.refresh()
+        #expect(fixture.committed == [fixture.b])
+        #expect(fixture.model.activeAccountID == fixture.b)
         await fixture.finish()
     }
 
@@ -676,7 +778,7 @@ private struct AutoSwitchFixture {
         )
     }
 
-    func start(threshold: Int?) async throws {
+    func start(threshold: Int?, weeklyThreshold: Int? = nil) async throws {
         let accounts = [(a, "acc-1", "one@example.test"), (b, "acc-2", "two@example.test"), (c, "acc-3", "three@example.test")]
         for (id, accountID, email) in accounts {
             let profile = AccountProfile(id: id, displayName: email, email: email, accountID: accountID, createdAt: Date())
@@ -690,6 +792,7 @@ private struct AutoSwitchFixture {
         #expect(model.activeAccountID == a)
         model.onLowUsage = { [env] _, message in env.with { $0.messages.append(message) } }
         if let threshold { try await model.setAutoSwitchThreshold(threshold) }
+        if let weeklyThreshold { try await model.setAutoSwitchWeeklyThreshold(weeklyThreshold) }
         await model.startBackgroundUsageRefresh(every: .seconds(3600))
     }
 

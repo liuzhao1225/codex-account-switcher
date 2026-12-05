@@ -759,6 +759,18 @@ open class AccountController {
         autoSwitchWatch = nil
     }
 
+    public func setAutoSwitchWeeklyThreshold(_ threshold: Int?) async throws {
+        if let threshold, !AppSettings.autoSwitchThresholdRange.contains(threshold) {
+            throw OperationError(
+                stage: nil, titleKey: "operation_failed", messageKey: "auto_switch_invalid_threshold",
+                message: text("auto_switch_invalid_threshold"), underlyingDescription: nil
+            )
+        }
+        try await enqueueThrowingSettingsUpdate { $0.autoSwitchWeeklyThreshold = threshold }
+        autoSwitchNotified = []
+        autoSwitchWatch = nil
+    }
+
     public func setReopensDesktopAfterSwitch(_ enabled: Bool) async {
         await enqueueSettingsUpdate { $0.reopensDesktopAfterSwitch = enabled }
     }
@@ -913,8 +925,7 @@ open class AccountController {
               freshThisCycle.contains(activeID),
               let usage = usageStates[activeID]?.displayedUsage,
               let active = accounts.first(where: { $0.id == activeID }) else { return }
-        let reading = quotaReading(for: usage).percent
-        guard reading <= threshold else {
+        guard isAutoSwitchLow(usage, threshold: threshold) else {
             autoSwitchArmed = true
             autoSwitchNotified = []
             return
@@ -955,13 +966,20 @@ open class AccountController {
         }
     }
 
-    // Best loaded account that is itself above the threshold in every window it reports.
+    // Both windows count whatever the status bar shows: either one running out stops Codex.
+    // The trigger, re-arming and the candidate filter all use this, so they cannot disagree.
+    private func isAutoSwitchLow(_ usage: WeeklyUsage, threshold: Int) -> Bool {
+        let weeklyThreshold = settings.autoSwitchWeeklyThreshold ?? threshold
+        return usage.remainingPercent <= weeklyThreshold
+            || usage.fiveHourRemainingPercent.map { $0 <= threshold } ?? false
+    }
+
+    // Best loaded account that is not low in any window it reports.
     private func autoSwitchCandidate(threshold: Int) -> (id: UUID, percent: Int)? {
         var best: (id: UUID, percent: Int)?
         for account in accounts where account.id != activeAccountID && freshThisCycle.contains(account.id) {
             guard let usage = usageStates[account.id]?.displayedUsage,
-                  usage.remainingPercent > threshold,
-                  usage.fiveHourRemainingPercent.map({ $0 > threshold }) ?? true else { continue }
+                  !isAutoSwitchLow(usage, threshold: threshold) else { continue }
             let percent = min(usage.fiveHourRemainingPercent ?? usage.remainingPercent, usage.remainingPercent)
             if percent > (best?.percent ?? -1) { best = (account.id, percent) }
         }

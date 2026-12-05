@@ -88,6 +88,14 @@ final class AppModel: AccountController, @MainActor ObservableObject {
         }
     }
 
+    func chooseAutoSwitchWeeklyThreshold(_ threshold: Int?) async {
+        do {
+            try await setAutoSwitchWeeklyThreshold(threshold)
+        } catch {
+            reportError(error)
+        }
+    }
+
     private func requestNotificationAuthorization() async throws -> Bool {
         guard Bundle.main.bundleIdentifier != nil else {
             showNotificationError(key: "low_usage_app_bundle")

@@ -137,6 +137,21 @@ struct SettingsView: View {
                 .pickerStyle(.menu)
                 .fixedSize()
             }
+            settingRow("auto_switch_weekly_threshold") {
+                Picker(model.text("auto_switch_weekly_threshold"), selection: Binding(
+                    get: { model.settings.autoSwitchWeeklyThreshold },
+                    set: { threshold in Task { await model.chooseAutoSwitchWeeklyThreshold(threshold) } }
+                )) {
+                    Text(model.text("auto_switch_weekly_same")).tag(nil as Int?)
+                    ForEach(AppSettings.autoSwitchThresholdRange, id: \.self) { percent in
+                        Text("\(percent)%").tag(Optional(percent))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .disabled(model.settings.autoSwitchThreshold == nil)
+            }
             Text(model.text("auto_switch_hint"))
                 .foregroundStyle(.secondary)
                 .modifier(SettingsDetail())

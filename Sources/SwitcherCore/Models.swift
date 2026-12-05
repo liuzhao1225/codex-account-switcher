@@ -103,6 +103,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var popoverAccountRows: PopoverAccountRows
     public var lowUsageThreshold: Int?
     public var autoSwitchThreshold: Int?
+    /// Weekly-window threshold; nil means the same as `autoSwitchThreshold`. Inert while that is off.
+    public var autoSwitchWeeklyThreshold: Int?
     public var reopensDesktopAfterSwitch: Bool
     public var restartsAppServerDaemonAfterSwitch: Bool
 
@@ -127,6 +129,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         popoverAccountRows: PopoverAccountRows = .three,
         lowUsageThreshold: Int? = nil,
         autoSwitchThreshold: Int? = nil,
+        autoSwitchWeeklyThreshold: Int? = nil,
         reopensDesktopAfterSwitch: Bool = AppSettings.defaultReopensDesktopAfterSwitch,
         restartsAppServerDaemonAfterSwitch: Bool = AppSettings.defaultRestartsAppServerDaemonAfterSwitch
     ) {
@@ -138,6 +141,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.popoverAccountRows = popoverAccountRows
         self.lowUsageThreshold = lowUsageThreshold
         self.autoSwitchThreshold = autoSwitchThreshold
+        self.autoSwitchWeeklyThreshold = autoSwitchWeeklyThreshold
         self.reopensDesktopAfterSwitch = reopensDesktopAfterSwitch
         self.restartsAppServerDaemonAfterSwitch = restartsAppServerDaemonAfterSwitch
     }
@@ -178,6 +182,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 forKey: .autoSwitchThreshold,
                 in: container,
                 debugDescription: "Auto-switch threshold must be between 1 and 99."
+            )
+        }
+        autoSwitchWeeklyThreshold = try container.decodeIfPresent(Int.self, forKey: .autoSwitchWeeklyThreshold)
+        if let autoSwitchWeeklyThreshold, !Self.autoSwitchThresholdRange.contains(autoSwitchWeeklyThreshold) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .autoSwitchWeeklyThreshold,
+                in: container,
+                debugDescription: "Weekly auto-switch threshold must be between 1 and 99."
             )
         }
         reopensDesktopAfterSwitch = try container.decodeIfPresent(
