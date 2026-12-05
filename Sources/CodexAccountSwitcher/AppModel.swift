@@ -78,8 +78,9 @@ final class AppModel: AccountController, @MainActor ObservableObject {
 
     func chooseAutoSwitchThreshold(_ threshold: Int?) async {
         do {
-            if threshold != nil, settings.autoSwitchThreshold == nil {
-                guard try await requestNotificationAuthorization() else { return }
+            if threshold != nil, settings.autoSwitchThreshold == nil, Bundle.main.bundleIdentifier != nil {
+                // Notifications only inform about a switch; denied or failed authorization must not block enabling it.
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
             }
             try await setAutoSwitchThreshold(threshold)
         } catch {
