@@ -335,9 +335,215 @@ struct AutoSwitchControllerTests {
     }
 }
 
+@MainActor
+struct AutoSwitchReviewTests {
+    @Test func autoSwitchNeverReopensDesktop() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(5) }
+        try await fixture.start(threshold: 20)
+        #expect(fixture.model.settings.reopensDesktopAfterSwitch)
+        await fixture.settle()
+        #expect(fixture.committed == [fixture.b])
+        #expect(fixture.env.with { $0.reopenFlags } == [false])
+
+        await fixture.model.switchAccount(to: fixture.c)   // manual keeps the setting
+        #expect(fixture.env.with { $0.reopenFlags } == [false, true])
+        await fixture.finish()
+    }
+
+    @Test func autoSwitchRechecksBusyUnderLock() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        // Probe calls: 1 cycle check, 2 evaluation, 3 under the lock.
+        fixture.env.with {
+            $0.usage[fixture.a] = fixture.usage(5)
+            $0.busyAfterCalls = (2, 1)
+        }
+        try await fixture.start(threshold: 20)
+        await fixture.settle()
+
+        #expect(fixture.env.with { $0.switchAttempts }.isEmpty)
+        #expect(fixture.model.activeAccountID == fixture.a)
+        await fixture.finish()
+    }
+
+    @Test func autoSwitchSkipsWhenActiveChangedBeforeLock() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        let authURL = fixture.active.appendingPathComponent("auth.json")
+        let other = try TestAuthFixture.authJSON(accountID: "acc-3", email: "three@example.test", accessToken: "acc-3")
+        // A stale writer re-points auth.json at C after evaluation chose B for A.
+        fixture.env.with {
+            $0.usage[fixture.a] = fixture.usage(5)
+            $0.probeHook = (2, { try? other.write(to: authURL) })
+        }
+        try await fixture.start(threshold: 20)
+        await fixture.settle()
+
+        #expect(fixture.env.with { $0.switchAttempts }.isEmpty)
+        #expect(fixture.model.activeAccountID == fixture.c)
+        await fixture.finish()
+    }
+
+    @Test func flipBackWatchExpiresAfterThirtyMinutes() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(5) }
+        try await fixture.start(threshold: 20)
+        await fixture.settle()
+        #expect(fixture.committed == [fixture.b])
+        #expect(fixture.messages.count == 1)
+
+        fixture.env.with {
+            $0.now = $0.now.addingTimeInterval(31 * 60)
+            $0.usage[fixture.a] = fixture.usage(90)
+        }
+        try fixture.flipActiveToA()
+        await fixture.refresh()
+
+        #expect(fixture.model.activeAccountID == fixture.a)
+        #expect(fixture.messages.count == 1)   // no "switched back" notice after the deadline
+        await fixture.finish()
+    }
+
+    @Test func manualSwitchClearsFlipBackWatch() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(5) }
+        try await fixture.start(threshold: 20)
+        await fixture.settle()
+        #expect(fixture.committed == [fixture.b])
+
+        await fixture.model.switchAccount(to: fixture.c)
+        await fixture.refresh()
+
+        #expect(fixture.model.activeAccountID == fixture.c)
+        #expect(fixture.messages.count == 1)   // only the auto-switch notice
+        await fixture.finish()
+    }
+
+    @Test func thresholdChangeClearsFlipBackWatchAndEpisode() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(5) }
+        try await fixture.start(threshold: 20)
+        await fixture.settle()
+        #expect(fixture.messages.count == 1)
+
+        try await fixture.model.setAutoSwitchThreshold(25)
+        try fixture.flipActiveToA()
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(90) }
+        await fixture.refresh()
+
+        #expect(fixture.model.activeAccountID == fixture.a)
+        #expect(fixture.messages.count == 1)
+        await fixture.finish()
+    }
+
+    @Test func stopCancelsPendingEvaluation() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with {
+            $0.usage[fixture.a] = fixture.usage(5)
+            $0.blockAtCall = 2   // the evaluation's probe
+        }
+        try await fixture.start(threshold: 20)
+        for _ in 0..<500 where !(await fixture.env.gate.isWaiting) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await fixture.env.gate.isWaiting)
+
+        fixture.model.stopBackgroundUsageRefresh()
+        await fixture.env.gate.release()
+        await fixture.settle()
+
+        #expect(fixture.env.with { $0.switchAttempts }.isEmpty)
+        #expect(fixture.model.activeAccountID == fixture.a)
+    }
+
+    @Test func readingEqualToThresholdTriggers() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(21) }
+        try await fixture.start(threshold: 20)
+        await fixture.settle()
+        #expect(fixture.committed.isEmpty)
+
+        fixture.env.with { $0.usage[fixture.a] = fixture.usage(20) }
+        await fixture.refresh()
+        #expect(fixture.committed == [fixture.b])
+        await fixture.finish()
+    }
+
+    @Test func noNoticeWhenACandidateReadFailed() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with {
+            $0.usage[fixture.a] = fixture.usage(5)
+            $0.usage[fixture.c] = fixture.usage(10)
+            $0.failing = [fixture.b]
+        }
+        try await fixture.start(threshold: 20)
+        await fixture.settle()
+        await fixture.refresh()
+        #expect(fixture.committed.isEmpty)
+        #expect(fixture.messages.isEmpty)   // B might have been fine: no "none left", no episode flag
+
+        fixture.env.with {
+            $0.failing = []
+            $0.usage[fixture.b] = fixture.usage(10)
+        }
+        await fixture.refresh()
+        #expect(fixture.messages.count == 1)   // now every account is known: genuinely none left
+        await fixture.finish()
+    }
+
+    @Test func failedPreparationOfAutoSwitchDoesNotBackOff() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        // A corrupt auth.json makes syncActiveIdentity throw inside performSwitch, after evaluation passed.
+        let authURL = fixture.active.appendingPathComponent("auth.json")
+        let unknown = Data("not json".utf8)
+        fixture.env.with {
+            $0.usage[fixture.a] = fixture.usage(5)
+            $0.probeHook = (2, { try? unknown.write(to: authURL) })
+        }
+        try await fixture.start(threshold: 20)
+        await fixture.settle()
+
+        #expect(fixture.env.with { $0.switchAttempts }.isEmpty)
+
+        // Not a failed attempt: no 30 min backoff, so the next cycle may switch right away.
+        try fixture.flipActiveToA()
+        await fixture.refresh()
+        #expect(fixture.committed == [fixture.b])
+        await fixture.finish()
+    }
+}
+
+actor ProbeGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var released = false
+    var isWaiting: Bool { continuation != nil }
+
+    func wait() async {
+        if released { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func release() {
+        released = true
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
 final class AutoSwitchEnv: @unchecked Sendable {
     struct State {
         var busy: Int? = 0
+        var probeCalls = 0
+        var busyAfterCalls: (calls: Int, busy: Int?)?
+        var probeHook: (calls: Int, run: @Sendable () -> Void)?
+        var blockAtCall: Int?
         var desktopRunning = false
         var desktopTrueAfterCalls: Int?
         var desktopCalls = 0
@@ -345,11 +551,13 @@ final class AutoSwitchEnv: @unchecked Sendable {
         var usage: [UUID: WeeklyUsage] = [:]
         var failing: Set<UUID> = []
         var switchAttempts: [UUID] = []
+        var reopenFlags: [Bool] = []
         var switchFails = false
         var committed: [UUID] = []
         var messages: [String] = []
     }
 
+    let gate = ProbeGate()
     private let lock = NSLock()
     private var state = State()
 
@@ -392,6 +600,7 @@ private struct AutoSwitchService: SwitchServicing {
     func switchAccount(to id: UUID, reopenDesktop: Bool) async throws {
         let fails = env.with { state -> Bool in
             state.switchAttempts.append(id)
+            state.reopenFlags.append(reopenDesktop)
             return state.switchFails
         }
         if fails { throw OperationError.stage(.activateTargetCredential, PostSwitchError()) }
@@ -425,7 +634,19 @@ private struct AutoSwitchFixture {
             store: store,
             codex: AutoSwitchClient(env: env),
             switchService: AutoSwitchService(store: store, env: env),
-            activityProbe: { env.with { $0.busy } },
+            activityProbe: {
+                let (busy, hook, block) = env.with { state -> (Int?, (@Sendable () -> Void)?, Bool) in
+                    state.probeCalls += 1
+                    let calls = state.probeCalls
+                    var busy = state.busy
+                    if let flip = state.busyAfterCalls, calls > flip.calls { busy = flip.busy }
+                    let hook = state.probeHook.flatMap { $0.calls == calls ? $0.run : nil }
+                    return (busy, hook, state.blockAtCall == calls)
+                }
+                hook?()
+                if block { await env.gate.wait() }
+                return busy
+            },
             desktopRunningProbe: {
                 env.with { state in
                     state.desktopCalls += 1
@@ -486,6 +707,12 @@ private struct AutoSwitchFixture {
     func finish() async {
         model.stopBackgroundUsageRefresh()
         await settle()
+    }
+
+    /// Writes A's credential over the active auth.json, as a stale running Codex process would.
+    func flipActiveToA() throws {
+        try TestAuthFixture.authJSON(accountID: "acc-1", email: "one@example.test", accessToken: "acc-1")
+            .write(to: active.appendingPathComponent("auth.json"))
     }
 
     func clean() { try? FileManager.default.removeItem(at: root) }

@@ -485,8 +485,14 @@ open class AccountController {
             }
         }
         do {
-            try await cancelUsageRefresh()
-            try await syncActiveIdentity()
+            do {
+                try await cancelUsageRefresh()
+                try await syncActiveIdentity()
+            } catch {
+                // An unattended attempt that never got to switch neither backs off nor shows a banner.
+                if auto { return .notAttempted }
+                throw error
+            }
             guard id != activeAccountID else { return .notAttempted }
             if auto {
                 let desktopRunning = await desktopRunningProbe()
@@ -494,7 +500,10 @@ open class AccountController {
                 guard !desktopRunning, activeCodexSessions == 0, activeAccountID == activeBefore,
                       !Task.isCancelled else { return .notAttempted }
             }
-            try await switchService.switchAccount(to: id, reopenDesktop: settings.reopensDesktopAfterSwitch)
+            // An unattended switch never launches Desktop (it would steal focus); it was just verified closed.
+            try await switchService.switchAccount(
+                to: id, reopenDesktop: auto ? false : settings.reopensDesktopAfterSwitch
+            )
             outcome = .committed
             let registry = try await store.loadRegistry()
             withBatchedUpdates {
@@ -746,6 +755,8 @@ open class AccountController {
             )
         }
         try await enqueueThrowingSettingsUpdate { $0.autoSwitchThreshold = threshold }
+        autoSwitchNotified = []
+        autoSwitchWatch = nil
     }
 
     public func setReopensDesktopAfterSwitch(_ enabled: Bool) async {
@@ -884,7 +895,7 @@ open class AccountController {
     // A running Codex process can rewrite an older auth.json; `syncActiveCredential` then silently
     // re-points the active account at the one that owns it, with no unconfirmed banner.
     private func checkAutoSwitchFlipBack() {
-        guard let watch = autoSwitchWatch, activeIdentityConfirmed else { return }
+        guard let watch = autoSwitchWatch, settings.autoSwitchThreshold != nil, activeIdentityConfirmed else { return }
         if now() >= watch.deadline {
             autoSwitchWatch = nil
         } else if activeAccountID != watch.expectedID {
@@ -916,6 +927,8 @@ open class AccountController {
 
         // Chosen before any await so the cycle data it was judged on cannot change underneath it.
         guard let candidate = autoSwitchCandidate(threshold: threshold) else {
+            // A failed read this cycle may hide the only good account, so "none left" would be a guess.
+            guard accounts.allSatisfy({ $0.id == activeID || freshThisCycle.contains($0.id) }) else { return }
             notifyAutoSwitchOnce("no_candidate", "auto_switch_no_candidate", active.preferredTitle)
             return
         }
