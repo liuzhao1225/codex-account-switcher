@@ -75,6 +75,7 @@ open class AccountController {
     private var autoReset: AutoReset?
     private var resetExpiryTask: Task<Void, Never>?
     private var hasPendingResetCheck = false
+    private var inFlightResetCredits: Set<String> = []
 
     public var resetExpiryLogURL: URL { store.resetExpiryLogURL }
 
@@ -669,62 +670,88 @@ open class AccountController {
                       !Task.isCancelled else { return }
                 guard let creditID = checkpoint.creditID, let expiry = checkpoint.expiresAt,
                       expiry > Date(),
-                      latestUsage?.resetCredits?.contains(where: { $0.id == creditID && $0.status == "available" }) == true
+                      latestUsage?.resetCredits?.contains(where: { $0.id == creditID && $0.status == "available" }) == true,
+                      autoReset?.isStopped(profileID: profile.id, creditID: creditID) != true
                 else { continue }
-                let key = UUID().uuidString
-                let attempt = ResetExpiryEvent(resetAttempted: true, timestamp: Date(), event: "reset_attempt",
-                    profileID: profile.id, account: profile.displayName, usage: latestUsage,
-                    creditID: creditID, expiresAt: expiry, checkpointMinutes: checkpoint.checkpointMinutes,
-                    scheduledAt: checkpoint.scheduledAt, idempotencyKey: key)
-                // Persist intent before network mutation so interrupted attempts are never replayed.
-                try await store.appendResetExpiryLog([attempt])
-                autoReset?.recordAttempt(attempt)
-                var result = ResetExpiryEvent(resetAttempted: true, timestamp: Date(), event: "reset_result",
-                    profileID: profile.id, account: profile.displayName, creditID: creditID,
-                    expiresAt: expiry, checkpointMinutes: checkpoint.checkpointMinutes, idempotencyKey: key)
-                let home = await store.profileHome(id: profile.id)
-                do {
-                    try Task.checkCancellation()
-                    guard settings.autoResetEnabled, autoReset?.generation == tracker.generation else { return }
-                    result.outcome = try await codex.consumeResetCredit(profileHome: home, creditID: creditID, idempotencyKey: key)
-                } catch {
-                    result.timestamp = Date()
-                    result.error = error.localizedDescription
-                    try? await store.appendResetExpiryLog([result])
-                    reportError(AutoResetError(message: "\(profile.displayName) · \(creditID): \(error.localizedDescription)"))
-                    continue
-                }
-                result.timestamp = Date()
-                try await store.appendResetExpiryLog([result])
-                autoReset?.recordAttempt(result)
-                guard result.outcome != .nothingToReset else { continue }
-                var readback: WeeklyUsage?
-                do {
-                    let refreshed = try await codex.readWeeklyUsage(profileHome: home)
-                    readback = refreshed
-                    if result.outcome == .reset {
-                        guard let credits = refreshed.resetCredits,
-                              !credits.contains(where: { $0.id == creditID && $0.status == "available" }) else {
-                            throw AutoResetError(message: "\(profile.displayName) · \(creditID): reset returned success, but the usage read did not confirm credit consumption.")
-                        }
-                    }
-                    latestUsage = refreshed
-                    autoReset?.updateUsage(refreshed, profileID: profile.id)
-                    try await store.appendResetExpiryLog([ResetExpiryEvent(timestamp: Date(), event: "reset_verified",
-                        profileID: profile.id, account: profile.displayName, usage: refreshed,
-                        creditID: creditID, expiresAt: expiry, idempotencyKey: key, outcome: result.outcome)])
-                    usageStates[profile.id] = .loaded(refreshed)
-                    try await store.cacheWeeklyUsage(refreshed, profileID: profile.id)
-                } catch {
-                    let message = error.localizedDescription
-                    try? await store.appendResetExpiryLog([ResetExpiryEvent(timestamp: Date(), event: "reset_verification_failed",
-                        profileID: profile.id, account: profile.displayName, usage: readback, error: message,
-                        creditID: creditID, expiresAt: expiry, idempotencyKey: key, outcome: result.outcome)])
-                    reportError(error)
+                let generation = tracker.generation
+                switch try await consumeCredit(
+                    profile: profile, creditID: creditID, expiry: expiry, checkpoint: checkpoint,
+                    decision: nil, usage: latestUsage,
+                    proceed: { settings.autoResetEnabled && autoReset?.generation == generation }
+                ) {
+                case .aborted:
+                    return
+                case let .completed(refreshed):
+                    if let refreshed { latestUsage = refreshed }
                 }
             }
         } catch {
             reportError(error)
+        }
+    }
+
+    /// Shared by the automatic and manual paths. `proceed` is re-checked right before the network call.
+    func consumeCredit(
+        profile: AccountProfile, creditID: String, expiry: Date?, checkpoint: ResetExpiryEvent?,
+        decision: String?, usage: WeeklyUsage?, proceed: () -> Bool
+    ) async throws -> ResetCreditAttempt {
+        // Claimed before the first await so two callers can never both consume one credit.
+        let claim = "\(profile.id)/\(creditID)"
+        guard inFlightResetCredits.insert(claim).inserted else { return .completed(nil) }
+        defer { inFlightResetCredits.remove(claim) }
+        let key = UUID().uuidString
+        let attempt = ResetExpiryEvent(resetAttempted: true, timestamp: Date(), event: "reset_attempt",
+            profileID: profile.id, account: profile.displayName, usage: usage,
+            creditID: creditID, expiresAt: expiry, checkpointMinutes: checkpoint?.checkpointMinutes,
+            scheduledAt: checkpoint?.scheduledAt, decision: decision, idempotencyKey: key)
+        // Persist intent before network mutation so interrupted attempts are never replayed.
+        try await store.appendResetExpiryLog([attempt])
+        autoReset?.recordAttempt(attempt)
+        var result = ResetExpiryEvent(resetAttempted: true, timestamp: Date(), event: "reset_result",
+            profileID: profile.id, account: profile.displayName, creditID: creditID,
+            expiresAt: expiry, checkpointMinutes: checkpoint?.checkpointMinutes, decision: decision, idempotencyKey: key)
+        let home = await store.profileHome(id: profile.id)
+        do {
+            try Task.checkCancellation()
+            guard proceed() else { return .aborted }
+            result.outcome = try await codex.consumeResetCredit(profileHome: home, creditID: creditID, idempotencyKey: key)
+        } catch {
+            result.timestamp = Date()
+            result.error = error.localizedDescription
+            try? await store.appendResetExpiryLog([result])
+            reportError(AutoResetError(message: "\(profile.displayName) · \(creditID): \(error.localizedDescription)"))
+            return .completed(nil)
+        }
+        result.timestamp = Date()
+        try await store.appendResetExpiryLog([result])
+        autoReset?.recordAttempt(result)
+        guard result.outcome != .nothingToReset else { return .completed(nil) }
+        var readback: WeeklyUsage?
+        var confirmed: WeeklyUsage?
+        do {
+            let refreshed = try await codex.readWeeklyUsage(profileHome: home)
+            readback = refreshed
+            if result.outcome == .reset {
+                guard let credits = refreshed.resetCredits,
+                      !credits.contains(where: { $0.id == creditID && $0.status == "available" }) else {
+                    throw AutoResetError(message: "\(profile.displayName) · \(creditID): reset returned success, but the usage read did not confirm credit consumption.")
+                }
+            }
+            confirmed = refreshed
+            autoReset?.updateUsage(refreshed, profileID: profile.id)
+            try await store.appendResetExpiryLog([ResetExpiryEvent(timestamp: Date(), event: "reset_verified",
+                profileID: profile.id, account: profile.displayName, usage: refreshed,
+                creditID: creditID, expiresAt: expiry, decision: decision, idempotencyKey: key, outcome: result.outcome)])
+            usageStates[profile.id] = .loaded(refreshed)
+            try await store.cacheWeeklyUsage(refreshed, profileID: profile.id)
+            return .completed(refreshed)
+        } catch {
+            let message = error.localizedDescription
+            try? await store.appendResetExpiryLog([ResetExpiryEvent(timestamp: Date(), event: "reset_verification_failed",
+                profileID: profile.id, account: profile.displayName, usage: readback, error: message,
+                creditID: creditID, expiresAt: expiry, decision: decision, idempotencyKey: key, outcome: result.outcome)])
+            reportError(error)
+            return .completed(confirmed)
         }
     }
 
@@ -827,6 +854,11 @@ open class AccountController {
             underlyingDescription: String(describing: error)
         )
     }
+}
+
+enum ResetCreditAttempt {
+    case aborted
+    case completed(WeeklyUsage?)
 }
 
 private struct AutoResetError: LocalizedError {
