@@ -83,6 +83,32 @@ struct SwitchServiceTests {
         #expect(await fixture.store.restoredProfileIDs().isEmpty)
     }
 
+    @Test func skipsReopenWhenDisabled() async throws {
+        let fixture = SwitchFixture(failure: nil)
+
+        try await fixture.service.switchAccount(to: fixture.target.id, reopenDesktop: false)
+
+        #expect(await fixture.recorder.snapshot() == SwitchStage.allCases.filter { $0 != .reopenDesktop })
+        #expect(await fixture.store.activeAccountID() == fixture.target.id)
+    }
+
+    @Test func reopenFlagDispatchesThroughExistential() async throws {
+        let fixture = SwitchFixture(failure: nil)
+        let service: any SwitchServicing = fixture.service
+
+        try await service.switchAccount(to: fixture.target.id, reopenDesktop: false)
+
+        #expect(await fixture.recorder.snapshot().contains(.reopenDesktop) == false)
+    }
+
+    @Test func reopenFailureIsIgnoredWhenReopenIsDisabled() async throws {
+        let fixture = SwitchFixture(failure: .reopenDesktop)
+
+        try await fixture.service.switchAccount(to: fixture.target.id, reopenDesktop: false)
+
+        #expect(await fixture.store.activeAccountID() == fixture.target.id)
+    }
+
     @Test func reopenFailureAfterCommitKeepsTargetAccount() async {
         let fixture = SwitchFixture(failure: .reopenDesktop)
 

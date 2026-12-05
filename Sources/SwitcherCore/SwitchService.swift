@@ -13,6 +13,13 @@ public protocol CodexIdentityReading: Sendable {
 
 public protocol SwitchServicing: Sendable {
     func switchAccount(to targetID: UUID) async throws
+    func switchAccount(to targetID: UUID, reopenDesktop: Bool) async throws
+}
+
+public extension SwitchServicing {
+    func switchAccount(to targetID: UUID, reopenDesktop: Bool) async throws {
+        try await switchAccount(to: targetID)
+    }
 }
 
 public struct SwitchService: SwitchServicing {
@@ -25,6 +32,10 @@ public struct SwitchService: SwitchServicing {
     }
 
     public func switchAccount(to targetID: UUID) async throws {
+        try await switchAccount(to: targetID, reopenDesktop: true)
+    }
+
+    public func switchAccount(to targetID: UUID, reopenDesktop: Bool) async throws {
         let target: AccountProfile
         let originalActiveID: UUID?
         let originalProfile: AccountProfile?
@@ -101,6 +112,7 @@ public struct SwitchService: SwitchServicing {
             )
         }
 
+        guard reopenDesktop else { return }
         do {
             try await desktop.reopenDesktop()
         } catch {

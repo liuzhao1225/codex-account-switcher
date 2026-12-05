@@ -5,6 +5,12 @@ private enum UsageRefreshResult: Sendable {
     case failure(UUID, String)
 }
 
+enum SwitchOutcome: Sendable {
+    case committed
+    case failed
+    case notAttempted
+}
+
 @MainActor
 open class AccountController {
     public var onWillChange: (@MainActor () -> Void)?
@@ -55,11 +61,26 @@ open class AccountController {
         willSet { if newValue != activeIdentityConfirmed { prepareForMutation() } }
         didSet { if activeIdentityConfirmed != oldValue { finishMutation() } }
     }
+    /// Busy Codex processes seen by the last probe; nil when the probe could not tell. Starts at 0 so a
+    /// controller whose probe always answers 0 never emits a change event for it.
+    public private(set) var activeCodexSessions: Int? = 0 {
+        willSet { if newValue != activeCodexSessions { prepareForMutation() } }
+        didSet { if activeCodexSessions != oldValue { finishMutation() } }
+    }
+    /// A committed switch wanted an app-server restart but Codex was busy; retried when idle.
+    public private(set) var pendingAppServerRestart = false {
+        willSet { if newValue != pendingAppServerRestart { prepareForMutation() } }
+        didSet { if pendingAppServerRestart != oldValue { finishMutation() } }
+    }
 
     private let store: AccountStore
     private let codex: any AccountClient
     private let subscriptionClient: (any SubscriptionClient)?
     private let switchService: any SwitchServicing
+    private let appServerRestarter: (@Sendable (URL) async throws -> Void)?
+    private let activityProbe: @Sendable () async -> Int?
+    private let desktopRunningProbe: @Sendable () async -> Bool
+    private let now: @Sendable () -> Date
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
     private var startTask: Task<Void, Never>?
@@ -75,6 +96,17 @@ open class AccountController {
     private var autoReset: AutoReset?
     private var resetExpiryTask: Task<Void, Never>?
     private var hasPendingResetCheck = false
+    private var freshThisCycle: Set<UUID> = []
+    private var autoSwitchTask: Task<Void, Never>?
+    private var autoSwitchArmed = true
+    private var autoSwitchNotified: Set<String> = []
+    private var lastAutoSwitchAt: Date?
+    private var lastAutoSwitchFailureAt: Date?
+    private var autoSwitchWatch: (expectedID: UUID, deadline: Date)?
+
+    private static let autoSwitchCooldown: TimeInterval = 15 * 60
+    private static let autoSwitchFailureBackoff: TimeInterval = 30 * 60
+    private static let autoSwitchWatchWindow: TimeInterval = 30 * 60
 
     public var resetExpiryLogURL: URL { store.resetExpiryLogURL }
 
@@ -82,12 +114,20 @@ open class AccountController {
         store: AccountStore,
         codex: any AccountClient,
         switchService: any SwitchServicing,
-        subscriptionClient: (any SubscriptionClient)? = nil
+        subscriptionClient: (any SubscriptionClient)? = nil,
+        appServerRestarter: (@Sendable (URL) async throws -> Void)? = nil,
+        activityProbe: @escaping @Sendable () async -> Int? = { 0 },
+        desktopRunningProbe: @escaping @Sendable () async -> Bool = { false },
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
         self.codex = codex
         self.switchService = switchService
         self.subscriptionClient = subscriptionClient
+        self.appServerRestarter = appServerRestarter
+        self.activityProbe = activityProbe
+        self.desktopRunningProbe = desktopRunningProbe
+        self.now = now
     }
 
     private func prepareForMutation() {
@@ -215,13 +255,17 @@ open class AccountController {
             guard !Task.isCancelled else { self.usageRefreshTask = nil; return }
             await self.cancelLiveSubscriptionRefresh()
             await self.performWeeklyUsageRefresh()
+            await self.completeCodexActivityCheck()
             self.usageRefreshTask = nil
             self.completeRefreshCycle()
+            // A cancelled cycle (switch, stop) has partial data; only a complete one may drive auto-switch.
+            if !Task.isCancelled { self.beginAutoSwitchEvaluation() }
         }
     }
 
     public func waitForWeeklyUsageRefresh() async {
         await usageRefreshTask?.value
+        await autoSwitchTask?.value
         await subscriptionRefreshTask?.value
         await usageTeardownTask?.value
     }
@@ -272,6 +316,7 @@ open class AccountController {
         resetExpiryTask?.cancel()
         resetExpiryTask = nil
         subscriptionRefreshTask?.cancel()
+        autoSwitchTask?.cancel()
         let usage = usageRefreshTask
         let subscription = subscriptionRefreshTask
         let previous = usageTeardownTask
@@ -287,6 +332,7 @@ open class AccountController {
 
     private func performWeeklyUsageRefresh() async {
         guard !Task.isCancelled else { return }
+        freshThisCycle = []
         do {
             try await syncActiveIdentity()
         } catch {
@@ -319,6 +365,7 @@ open class AccountController {
                     guard let account = accounts.first(where: { $0.id == id }) else { continue }
                     let previous = usageStates[id]?.displayedUsage
                     usageStates[id] = .loaded(usage)
+                    freshThisCycle.insert(id)
                     cacheEntries.append(UsageCacheEntry(profileID: id, usage: usage, fetchedAt: Date()))
                     observations.append((account, usage, nil, previous))
                 case let .failure(id, message):
@@ -420,39 +467,72 @@ open class AccountController {
     }
 
     public func switchAccount(to id: UUID) async {
-        guard !isMutating, !isAddingAccount else { return }
+        _ = await performSwitch(to: id)
+    }
+
+    /// `auto` re-checks, under the mutation lock and right before the switch, that Codex Desktop is closed,
+    /// no Codex session is running and the active account is the one the caller evaluated.
+    func performSwitch(to id: UUID, auto: Bool = false) async -> SwitchOutcome {
+        guard !isMutating, !isAddingAccount else { return .notAttempted }
+        let activeBefore = activeAccountID
         isMutating = true
         defer { isMutating = false; refreshWeeklyUsage() }
+        var outcome = SwitchOutcome.failed
+        defer {
+            if outcome == .committed {
+                autoSwitchArmed = false
+                autoSwitchWatch = nil
+            }
+        }
         do {
-            try await cancelUsageRefresh()
-            try await syncActiveIdentity()
-            guard id != activeAccountID else { return }
-            try await switchService.switchAccount(to: id)
+            do {
+                try await cancelUsageRefresh()
+                try await syncActiveIdentity()
+            } catch {
+                // An unattended attempt that never got to switch neither backs off nor shows a banner.
+                if auto { return .notAttempted }
+                throw error
+            }
+            guard id != activeAccountID else { return .notAttempted }
+            if auto {
+                let desktopRunning = await desktopRunningProbe()
+                await refreshCodexActivity()
+                guard !desktopRunning, activeCodexSessions == 0, activeAccountID == activeBefore,
+                      !Task.isCancelled else { return .notAttempted }
+            }
+            // An unattended switch never launches Desktop (it would steal focus); it was just verified closed.
+            try await switchService.switchAccount(
+                to: id, reopenDesktop: auto ? false : settings.reopensDesktopAfterSwitch
+            )
+            outcome = .committed
             let registry = try await store.loadRegistry()
             withBatchedUpdates {
                 apply(registry)
                 activeIdentityConfirmed = true
             }
+            if let failure = await restartAppServerIfRequested() { visibleError = failure }
             await refreshSubscriptionSnapshots()
         } catch let error as OperationError {
             if error.stage == .reopenDesktop {
+                outcome = .committed
                 do {
                     let registry = try await store.loadRegistry()
                     withBatchedUpdates {
                         apply(registry)
                         activeIdentityConfirmed = true
                     }
+                    visibleError = OperationError(
+                        stage: .reopenDesktop,
+                        titleKey: "switched_reopen_title",
+                        messageKey: "switched_reopen_message",
+                        message: text("switched_reopen_message"),
+                        underlyingDescription: error.underlyingDescription
+                    )
                 } catch {
                     reportError(error)
-                    return
                 }
-                visibleError = OperationError(
-                    stage: .reopenDesktop,
-                    titleKey: "switched_reopen_title",
-                    messageKey: "switched_reopen_message",
-                    message: text("switched_reopen_message"),
-                    underlyingDescription: error.underlyingDescription
-                )
+                // The reopen notice stays; a restart failure on top of it is not shown.
+                _ = await restartAppServerIfRequested()
             } else {
                 withBatchedUpdates {
                     if error.stage == .saveCurrentCredential { activeIdentityConfirmed = false }
@@ -461,6 +541,57 @@ open class AccountController {
             }
         } catch {
             reportError(error)
+            if outcome == .committed, let failure = await restartAppServerIfRequested() { visibleError = failure }
+        }
+        return outcome
+    }
+
+    public func refreshCodexActivity() async {
+        activeCodexSessions = await activityProbe()
+    }
+
+    // A nil probe (unknown) counts as busy: restarting under a live session loses its task.
+    private func restartAppServerIfRequested() async -> OperationError? {
+        guard settings.restartsAppServerDaemonAfterSwitch, appServerRestarter != nil else { return nil }
+        await refreshCodexActivity()
+        guard activeCodexSessions == 0 else {
+            pendingAppServerRestart = true
+            return nil
+        }
+        return await restartAppServer()
+    }
+
+    // Runs at the end of each refresh cycle, which a mutation cancels, so it never overlaps one.
+    func completeCodexActivityCheck() async {
+        guard !Task.isCancelled else { return }
+        await refreshCodexActivity()
+        guard pendingAppServerRestart else { return }
+        guard settings.restartsAppServerDaemonAfterSwitch else {
+            pendingAppServerRestart = false
+            return
+        }
+        guard !Task.isCancelled, !isMutating, !isAddingAccount, activeCodexSessions == 0 else { return }
+        isMutating = true
+        defer { isMutating = false }
+        if let failure = await restartAppServer() { visibleError = failure }
+    }
+
+    // Runs only after a committed switch, so a failure returns a message and never undoes the switch.
+    // With Desktop reopen on, Desktop is already running again when its daemon restarts.
+    private func restartAppServer() async -> OperationError? {
+        pendingAppServerRestart = false
+        guard let appServerRestarter else { return nil }
+        do {
+            try await appServerRestarter(await store.activeCodexHome())
+            return nil
+        } catch {
+            return OperationError(
+                stage: nil,
+                titleKey: "switched_restart_failed_title",
+                messageKey: "switched_restart_failed_message",
+                message: text("switched_restart_failed_message"),
+                underlyingDescription: String(describing: error)
+            )
         }
     }
 
@@ -616,6 +747,39 @@ open class AccountController {
         }
     }
 
+    public func setAutoSwitchThreshold(_ threshold: Int?) async throws {
+        if let threshold, !AppSettings.autoSwitchThresholdRange.contains(threshold) {
+            throw OperationError(
+                stage: nil, titleKey: "operation_failed", messageKey: "auto_switch_invalid_threshold",
+                message: text("auto_switch_invalid_threshold"), underlyingDescription: nil
+            )
+        }
+        try await enqueueThrowingSettingsUpdate { $0.autoSwitchThreshold = threshold }
+        autoSwitchNotified = []
+        autoSwitchWatch = nil
+    }
+
+    public func setAutoSwitchWeeklyThreshold(_ threshold: Int?) async throws {
+        if let threshold, !AppSettings.autoSwitchThresholdRange.contains(threshold) {
+            throw OperationError(
+                stage: nil, titleKey: "operation_failed", messageKey: "auto_switch_invalid_threshold",
+                message: text("auto_switch_invalid_threshold"), underlyingDescription: nil
+            )
+        }
+        try await enqueueThrowingSettingsUpdate { $0.autoSwitchWeeklyThreshold = threshold }
+        autoSwitchNotified = []
+        autoSwitchWatch = nil
+    }
+
+    public func setReopensDesktopAfterSwitch(_ enabled: Bool) async {
+        await enqueueSettingsUpdate { $0.reopensDesktopAfterSwitch = enabled }
+    }
+
+    public func setRestartsAppServerDaemonAfterSwitch(_ enabled: Bool) async {
+        await enqueueSettingsUpdate { $0.restartsAppServerDaemonAfterSwitch = enabled }
+        if !enabled { pendingAppServerRestart = false }
+    }
+
     private func enqueueSettingsUpdate(
         _ mutate: @escaping @Sendable (inout AppSettings) -> Void,
         afterSave: (@MainActor (AppSettings) async throws -> Void)? = nil
@@ -726,6 +890,113 @@ open class AccountController {
         } catch {
             reportError(error)
         }
+    }
+
+    // Runs from the refresh task after a complete, uncancelled cycle, never from completeRefreshCycle
+    // (which also runs after note/move edits and returns early unless auto-reset is on).
+    private func beginAutoSwitchEvaluation() {
+        guard isBackgroundUsageRefreshEnabled else { return }
+        checkAutoSwitchFlipBack()
+        guard autoSwitchTask == nil, settings.autoSwitchThreshold != nil else { return }
+        autoSwitchTask = Task { [weak self] in
+            await self?.evaluateAutoSwitch()
+            self?.autoSwitchTask = nil
+        }
+    }
+
+    // A running Codex process can rewrite an older auth.json; `syncActiveCredential` then silently
+    // re-points the active account at the one that owns it, with no unconfirmed banner.
+    private func checkAutoSwitchFlipBack() {
+        guard let watch = autoSwitchWatch, settings.autoSwitchThreshold != nil, activeIdentityConfirmed else { return }
+        if now() >= watch.deadline {
+            autoSwitchWatch = nil
+        } else if activeAccountID != watch.expectedID {
+            autoSwitchWatch = nil
+            autoSwitchArmed = false
+            if let account = accounts.first(where: { $0.id == watch.expectedID }) {
+                notifyAutoSwitch("auto_switch_flipped_back", account.preferredTitle)
+            }
+        }
+    }
+
+    private func evaluateAutoSwitch() async {
+        guard let threshold = settings.autoSwitchThreshold, !Task.isCancelled,
+              let activeID = activeAccountID, activeIdentityConfirmed,
+              freshThisCycle.contains(activeID),
+              let usage = usageStates[activeID]?.displayedUsage,
+              let active = accounts.first(where: { $0.id == activeID }) else { return }
+        guard isAutoSwitchLow(usage, threshold: threshold) else {
+            autoSwitchArmed = true
+            autoSwitchNotified = []
+            return
+        }
+        guard autoSwitchArmed, !isMutating, !isAddingAccount else { return }
+        let time = now()
+        if let last = lastAutoSwitchAt, time.timeIntervalSince(last) < Self.autoSwitchCooldown { return }
+        if let failed = lastAutoSwitchFailureAt,
+           time.timeIntervalSince(failed) < Self.autoSwitchFailureBackoff { return }
+
+        // Chosen before any await so the cycle data it was judged on cannot change underneath it.
+        guard let candidate = autoSwitchCandidate(threshold: threshold) else {
+            // A failed read this cycle may hide the only good account, so "none left" would be a guess.
+            guard accounts.allSatisfy({ $0.id == activeID || freshThisCycle.contains($0.id) }) else { return }
+            notifyAutoSwitchOnce("no_candidate", "auto_switch_no_candidate", active.preferredTitle)
+            return
+        }
+        // A nil probe (unknown) counts as busy, like the deferred restart.
+        await refreshCodexActivity()
+        let desktopRunning = await desktopRunningProbe()
+        guard activeCodexSessions == 0, !desktopRunning else {
+            notifyAutoSwitchOnce("deferred", "auto_switch_deferred", active.preferredTitle)
+            return
+        }
+        guard !Task.isCancelled, settings.autoSwitchThreshold != nil, activeAccountID == activeID,
+              !isMutating, !isAddingAccount else { return }
+
+        switch await performSwitch(to: candidate.id, auto: true) {
+        case .committed:
+            lastAutoSwitchAt = now()
+            autoSwitchWatch = (candidate.id, now().addingTimeInterval(Self.autoSwitchWatchWindow))
+            let title = accounts.first(where: { $0.id == candidate.id })?.preferredTitle ?? ""
+            notifyAutoSwitch("auto_switch_done", title, "\(candidate.percent)%")
+        case .failed:
+            lastAutoSwitchFailureAt = now()
+        case .notAttempted:
+            break
+        }
+    }
+
+    // Both windows count whatever the status bar shows: either one running out stops Codex.
+    // The trigger, re-arming and the candidate filter all use this, so they cannot disagree.
+    private func isAutoSwitchLow(_ usage: WeeklyUsage, threshold: Int) -> Bool {
+        let weeklyThreshold = settings.autoSwitchWeeklyThreshold ?? threshold
+        return usage.remainingPercent <= weeklyThreshold
+            || usage.fiveHourRemainingPercent.map { $0 <= threshold } ?? false
+    }
+
+    // Best loaded account that is not low in any window it reports.
+    private func autoSwitchCandidate(threshold: Int) -> (id: UUID, percent: Int)? {
+        var best: (id: UUID, percent: Int)?
+        for account in accounts where account.id != activeAccountID && freshThisCycle.contains(account.id) {
+            guard let usage = usageStates[account.id]?.displayedUsage,
+                  !isAutoSwitchLow(usage, threshold: threshold) else { continue }
+            let percent = min(usage.fiveHourRemainingPercent ?? usage.remainingPercent, usage.remainingPercent)
+            if percent > (best?.percent ?? -1) { best = (account.id, percent) }
+        }
+        return best
+    }
+
+    private func notifyAutoSwitchOnce(_ episodeKey: String, _ messageKey: String, _ arguments: String...) {
+        guard autoSwitchNotified.insert(episodeKey).inserted else { return }
+        notifyAutoSwitch(messageKey, arguments)
+    }
+
+    private func notifyAutoSwitch(_ messageKey: String, _ arguments: String...) {
+        notifyAutoSwitch(messageKey, arguments)
+    }
+
+    private func notifyAutoSwitch(_ messageKey: String, _ arguments: [String]) {
+        onLowUsage?(text("auto_switch_title"), String(format: text(messageKey), arguments: arguments))
     }
 
     private func completeRefreshCycle() {

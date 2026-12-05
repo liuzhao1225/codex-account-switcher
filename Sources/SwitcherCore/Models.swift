@@ -102,8 +102,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoResetEnabled: Bool
     public var popoverAccountRows: PopoverAccountRows
     public var lowUsageThreshold: Int?
+    public var autoSwitchThreshold: Int?
+    /// Weekly-window threshold; nil means the same as `autoSwitchThreshold`. Inert while that is off.
+    public var autoSwitchWeeklyThreshold: Int?
+    public var reopensDesktopAfterSwitch: Bool
+    public var restartsAppServerDaemonAfterSwitch: Bool
 
     public static let lowUsageThresholdRange = 1...99
+    public static let autoSwitchThresholdRange = lowUsageThresholdRange
+    public static let defaultReopensDesktopAfterSwitch = true
+    public static let defaultRestartsAppServerDaemonAfterSwitch = false
 
     public static let `default` = AppSettings(
         language: .system,
@@ -119,7 +127,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         statusBarUsageWindow: StatusBarUsageWindow = .fiveHour,
         autoResetEnabled: Bool = false,
         popoverAccountRows: PopoverAccountRows = .three,
-        lowUsageThreshold: Int? = nil
+        lowUsageThreshold: Int? = nil,
+        autoSwitchThreshold: Int? = nil,
+        autoSwitchWeeklyThreshold: Int? = nil,
+        reopensDesktopAfterSwitch: Bool = AppSettings.defaultReopensDesktopAfterSwitch,
+        restartsAppServerDaemonAfterSwitch: Bool = AppSettings.defaultRestartsAppServerDaemonAfterSwitch
     ) {
         self.language = language
         self.showsMenuBarPercentage = showsMenuBarPercentage
@@ -128,6 +140,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.autoResetEnabled = autoResetEnabled
         self.popoverAccountRows = popoverAccountRows
         self.lowUsageThreshold = lowUsageThreshold
+        self.autoSwitchThreshold = autoSwitchThreshold
+        self.autoSwitchWeeklyThreshold = autoSwitchWeeklyThreshold
+        self.reopensDesktopAfterSwitch = reopensDesktopAfterSwitch
+        self.restartsAppServerDaemonAfterSwitch = restartsAppServerDaemonAfterSwitch
     }
 
     public init(from decoder: any Decoder) throws {
@@ -160,6 +176,30 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 debugDescription: "Low usage reminder threshold must be between 1 and 99."
             )
         }
+        autoSwitchThreshold = try container.decodeIfPresent(Int.self, forKey: .autoSwitchThreshold)
+        if let autoSwitchThreshold, !Self.autoSwitchThresholdRange.contains(autoSwitchThreshold) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .autoSwitchThreshold,
+                in: container,
+                debugDescription: "Auto-switch threshold must be between 1 and 99."
+            )
+        }
+        autoSwitchWeeklyThreshold = try container.decodeIfPresent(Int.self, forKey: .autoSwitchWeeklyThreshold)
+        if let autoSwitchWeeklyThreshold, !Self.autoSwitchThresholdRange.contains(autoSwitchWeeklyThreshold) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .autoSwitchWeeklyThreshold,
+                in: container,
+                debugDescription: "Weekly auto-switch threshold must be between 1 and 99."
+            )
+        }
+        reopensDesktopAfterSwitch = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .reopensDesktopAfterSwitch
+        ) ?? Self.defaultReopensDesktopAfterSwitch
+        restartsAppServerDaemonAfterSwitch = try container.decodeIfPresent(
+            Bool.self,
+            forKey: .restartsAppServerDaemonAfterSwitch
+        ) ?? Self.defaultRestartsAppServerDaemonAfterSwitch
     }
 }
 

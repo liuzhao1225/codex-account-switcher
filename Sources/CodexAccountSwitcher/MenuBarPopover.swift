@@ -59,6 +59,7 @@ struct MenuBarPopover: View {
         .task {
             await model.start()
             model.refreshWeeklyUsage()
+            await model.refreshCodexActivity()
         }
     }
 
@@ -80,6 +81,22 @@ struct MenuBarPopover: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
                 .background(.orange.opacity(0.08))
+            }
+
+            if model.pendingAppServerRestart || (model.activeCodexSessions ?? 0) > 0 {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let sessions = model.activeCodexSessions, sessions > 0 {
+                        Text(model.format("codex_busy_indicator", String(sessions)))
+                    }
+                    if model.pendingAppServerRestart {
+                        Text(model.text("codex_restart_pending"))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
             }
 
             if model.accounts.isEmpty {
@@ -213,10 +230,20 @@ private struct SwitchConfirmationPage: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
-                Text(model.text("switch_body"))
+                Text(model.text(model.settings.reopensDesktopAfterSwitch ? "switch_body" : "switch_body_no_reopen"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                let warningKeys = CodexActivity.switchWarningKeys(
+                    sessions: model.activeCodexSessions,
+                    restartsAppServer: model.settings.restartsAppServerDaemonAfterSwitch
+                )
+                if !warningKeys.isEmpty {
+                    Text(warningKeys.map { model.format($0, String(model.activeCodexSessions ?? 0)) }.joined(separator: " "))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 HStack(spacing: 7) {
                     Button(model.text("cancel"), action: onCancel)
@@ -230,6 +257,7 @@ private struct SwitchConfirmationPage: View {
             }
             .padding(14)
         }
+        .task { await model.refreshCodexActivity() }
     }
 }
 
