@@ -104,6 +104,14 @@ struct CodexActivityTests {
         #expect(busy == [90001, 90002, 90003, 90005, 90006, 90023])
     }
 
+    @Test func switchWarningShownWheneverSessionsRunning() {
+        #expect(CodexActivity.switchWarningKeys(sessions: 2, restartsAppServer: false) == ["codex_busy_warning"])
+        #expect(CodexActivity.switchWarningKeys(sessions: 1, restartsAppServer: true)
+            == ["codex_busy_warning", "codex_busy_restart_wait"])
+        #expect(CodexActivity.switchWarningKeys(sessions: 0, restartsAppServer: true) == [])
+        #expect(CodexActivity.switchWarningKeys(sessions: nil, restartsAppServer: true) == [])
+    }
+
     @Test func busyParserSkipsMalformedLines() {
         #expect(CodexActivity.busyPIDs(psOutput: "\n garbage\n 12\n 12 1\n x y z\n", ownPID: 99_999) == [])
     }

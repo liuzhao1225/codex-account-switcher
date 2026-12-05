@@ -227,9 +227,12 @@ private struct SwitchConfirmationPage: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if model.settings.restartsAppServerDaemonAfterSwitch,
-                   let sessions = model.activeCodexSessions, sessions > 0 {
-                    Text(model.format("codex_busy_warning", String(sessions)))
+                let warningKeys = CodexActivity.switchWarningKeys(
+                    sessions: model.activeCodexSessions,
+                    restartsAppServer: model.settings.restartsAppServerDaemonAfterSwitch
+                )
+                if !warningKeys.isEmpty {
+                    Text(warningKeys.map { model.format($0, String(model.activeCodexSessions ?? 0)) }.joined(separator: " "))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)

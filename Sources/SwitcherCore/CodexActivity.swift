@@ -60,6 +60,12 @@ public enum CodexActivity {
         return argv.dropFirst().first.map { !serverSubcommands.contains($0) } ?? true
     }
 
+    /// Localization keys for the switch-confirmation warning; empty when no session is known to be running.
+    public static func switchWarningKeys(sessions: Int?, restartsAppServer: Bool) -> [String] {
+        guard let sessions, sessions > 0 else { return [] }
+        return restartsAppServer ? ["codex_busy_warning", "codex_busy_restart_wait"] : ["codex_busy_warning"]
+    }
+
     /// Number of busy Codex processes, or nil when unknown (unsupported platform, `ps` failed or timed out).
     /// Callers must treat nil as busy.
     public static func probe() async -> Int? {
