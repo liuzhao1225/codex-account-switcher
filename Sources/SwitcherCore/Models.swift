@@ -102,10 +102,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoResetEnabled: Bool
     public var popoverAccountRows: PopoverAccountRows
     public var lowUsageThreshold: Int?
+    public var autoSwitchThreshold: Int?
     public var reopensDesktopAfterSwitch: Bool
     public var restartsAppServerDaemonAfterSwitch: Bool
 
     public static let lowUsageThresholdRange = 1...99
+    public static let autoSwitchThresholdRange = lowUsageThresholdRange
     public static let defaultReopensDesktopAfterSwitch = true
     public static let defaultRestartsAppServerDaemonAfterSwitch = false
 
@@ -124,6 +126,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoResetEnabled: Bool = false,
         popoverAccountRows: PopoverAccountRows = .three,
         lowUsageThreshold: Int? = nil,
+        autoSwitchThreshold: Int? = nil,
         reopensDesktopAfterSwitch: Bool = AppSettings.defaultReopensDesktopAfterSwitch,
         restartsAppServerDaemonAfterSwitch: Bool = AppSettings.defaultRestartsAppServerDaemonAfterSwitch
     ) {
@@ -134,6 +137,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.autoResetEnabled = autoResetEnabled
         self.popoverAccountRows = popoverAccountRows
         self.lowUsageThreshold = lowUsageThreshold
+        self.autoSwitchThreshold = autoSwitchThreshold
         self.reopensDesktopAfterSwitch = reopensDesktopAfterSwitch
         self.restartsAppServerDaemonAfterSwitch = restartsAppServerDaemonAfterSwitch
     }
@@ -166,6 +170,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 forKey: .lowUsageThreshold,
                 in: container,
                 debugDescription: "Low usage reminder threshold must be between 1 and 99."
+            )
+        }
+        autoSwitchThreshold = try container.decodeIfPresent(Int.self, forKey: .autoSwitchThreshold)
+        if let autoSwitchThreshold, !Self.autoSwitchThresholdRange.contains(autoSwitchThreshold) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .autoSwitchThreshold,
+                in: container,
+                debugDescription: "Auto-switch threshold must be between 1 and 99."
             )
         }
         reopensDesktopAfterSwitch = try container.decodeIfPresent(

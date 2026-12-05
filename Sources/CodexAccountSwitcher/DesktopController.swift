@@ -81,7 +81,7 @@ struct DesktopController: DesktopControlling {
             })
     }
 
-    private var isDesktopRunning: Bool {
+    var isDesktopRunning: Bool {
         !runningDesktopApplications.isEmpty
     }
 

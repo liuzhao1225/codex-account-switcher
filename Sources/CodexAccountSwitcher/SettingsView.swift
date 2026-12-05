@@ -123,6 +123,25 @@ struct SettingsView: View {
             }
 
             rowDivider
+            settingRow("auto_switch_threshold") {
+                Picker(model.text("auto_switch_threshold"), selection: Binding(
+                    get: { model.settings.autoSwitchThreshold },
+                    set: { threshold in Task { await model.chooseAutoSwitchThreshold(threshold) } }
+                )) {
+                    Text(model.text("low_usage_off")).tag(nil as Int?)
+                    ForEach(AppSettings.autoSwitchThresholdRange, id: \.self) { percent in
+                        Text("\(percent)%").tag(Optional(percent))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+            }
+            Text(model.text("auto_switch_hint"))
+                .foregroundStyle(.secondary)
+                .modifier(SettingsDetail())
+
+            rowDivider
             settingRow("reopen_desktop_after_switch") {
                 settingSwitch("reopen_desktop_after_switch", isOn: Binding(
                     get: { model.settings.reopensDesktopAfterSwitch },

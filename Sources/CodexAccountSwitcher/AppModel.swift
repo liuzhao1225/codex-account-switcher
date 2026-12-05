@@ -39,10 +39,12 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     override init(store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
                   subscriptionClient: (any SubscriptionClient)? = nil,
                   appServerRestarter: (@Sendable (URL) async throws -> Void)? = nil,
-                  activityProbe: @escaping @Sendable () async -> Int? = { 0 }) {
+                  activityProbe: @escaping @Sendable () async -> Int? = { 0 },
+                  desktopRunningProbe: @escaping @Sendable () async -> Bool = { false },
+                  now: @escaping @Sendable () -> Date = { Date() }) {
         super.init(store: store, codex: codex, switchService: switchService,
                    subscriptionClient: subscriptionClient, appServerRestarter: appServerRestarter,
-                   activityProbe: activityProbe)
+                   activityProbe: activityProbe, desktopRunningProbe: desktopRunningProbe, now: now)
         onWillChange = { [weak self] in self?.objectWillChange.send() }
         onChange = { [weak self] in self?.onSettledChange?() }
         refreshLaunchAtLoginStatus()
@@ -51,33 +53,50 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     static func live() -> AppModel {
         let store = AccountStore()
         let codex = CodexClient()
+        let desktop = DesktopController()
         return AppModel(
             store: store,
             codex: codex,
-            switchService: SwitchService(desktop: DesktopController(), store: store, codex: CredentialIdentity()),
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity()),
             subscriptionClient: LiveSubscriptionClient(),
             appServerRestarter: { try await AppServerDaemon().restart(codexHome: $0) },
-            activityProbe: { await CodexActivity.probe() }
+            activityProbe: { await CodexActivity.probe() },
+            desktopRunningProbe: { desktop.isDesktopRunning }
         )
     }
 
     func chooseLowUsageThreshold(_ threshold: Int?) async {
         do {
             if threshold != nil, settings.lowUsageThreshold == nil {
-                guard Bundle.main.bundleIdentifier != nil else {
-                    showNotificationError(key: "low_usage_app_bundle")
-                    return
-                }
-                let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
-                guard granted else {
-                    showNotificationError(key: "low_usage_permission")
-                    return
-                }
+                guard try await requestNotificationAuthorization() else { return }
             }
             try await setLowUsageThreshold(threshold)
         } catch {
             reportError(error)
         }
+    }
+
+    func chooseAutoSwitchThreshold(_ threshold: Int?) async {
+        do {
+            if threshold != nil, settings.autoSwitchThreshold == nil {
+                guard try await requestNotificationAuthorization() else { return }
+            }
+            try await setAutoSwitchThreshold(threshold)
+        } catch {
+            reportError(error)
+        }
+    }
+
+    private func requestNotificationAuthorization() async throws -> Bool {
+        guard Bundle.main.bundleIdentifier != nil else {
+            showNotificationError(key: "low_usage_app_bundle")
+            return false
+        }
+        guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) else {
+            showNotificationError(key: "low_usage_permission")
+            return false
+        }
+        return true
     }
 
     func postLowUsageNotification(title: String, message: String) {
