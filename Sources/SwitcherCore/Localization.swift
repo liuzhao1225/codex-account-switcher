@@ -133,6 +133,8 @@ public enum L10n {
             "restart_app_server_hint": "Restarts the Codex app-server daemon so running Codex sessions pick up the new account.",
             "switched_restart_failed_title": "Account switched",
             "switched_restart_failed_message": "The selected account is active, but the Codex app-server daemon could not be restarted. Restart Codex manually to use the new account.",
+            "codex_busy_indicator": "%@ Codex running",
+            "codex_busy_warning": "Codex sessions running: %@. The app-server restart will wait until they finish.",
         ],
         .simplifiedChinese: [
             "settings_general": "通用",
@@ -243,6 +245,8 @@ public enum L10n {
             "restart_app_server_hint": "重启 Codex app-server 守护进程，让正在运行的 Codex 使用新账号。",
             "switched_restart_failed_title": "账号已切换",
             "switched_restart_failed_message": "所选账号已经生效，但 Codex app-server 守护进程未能重启。请手动重启 Codex 以使用新账号。",
+            "codex_busy_indicator": "%@ 个 Codex 运行中",
+            "codex_busy_warning": "正在运行的 Codex 会话：%@。app-server 重启将等它们结束后再执行。",
         ],
         .italian: [
             "settings_general": "Generali",
@@ -353,6 +357,8 @@ public enum L10n {
             "restart_app_server_hint": "Riavvia il daemon app-server di Codex così le sessioni Codex in esecuzione usano il nuovo account.",
             "switched_restart_failed_title": "Account cambiato",
             "switched_restart_failed_message": "L'account selezionato è attivo, ma il daemon app-server di Codex non è stato riavviato. Riavvia Codex manualmente per usare il nuovo account.",
+            "codex_busy_indicator": "%@ Codex in esecuzione",
+            "codex_busy_warning": "Sessioni Codex in esecuzione: %@. Il riavvio dell'app-server attenderà la loro conclusione.",
         ],
     ]
 }

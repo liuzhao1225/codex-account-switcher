@@ -61,12 +61,24 @@ open class AccountController {
         willSet { if newValue != activeIdentityConfirmed { prepareForMutation() } }
         didSet { if activeIdentityConfirmed != oldValue { finishMutation() } }
     }
+    /// Busy Codex processes seen by the last probe; nil when the probe could not tell. Starts at 0 so a
+    /// controller whose probe always answers 0 never emits a change event for it.
+    public private(set) var activeCodexSessions: Int? = 0 {
+        willSet { if newValue != activeCodexSessions { prepareForMutation() } }
+        didSet { if activeCodexSessions != oldValue { finishMutation() } }
+    }
+    /// A committed switch wanted an app-server restart but Codex was busy; retried when idle.
+    public private(set) var pendingAppServerRestart = false {
+        willSet { if newValue != pendingAppServerRestart { prepareForMutation() } }
+        didSet { if pendingAppServerRestart != oldValue { finishMutation() } }
+    }
 
     private let store: AccountStore
     private let codex: any AccountClient
     private let subscriptionClient: (any SubscriptionClient)?
     private let switchService: any SwitchServicing
     private let appServerRestarter: (@Sendable (URL) async throws -> Void)?
+    private let activityProbe: @Sendable () async -> Int?
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
     private var startTask: Task<Void, Never>?
@@ -90,13 +102,15 @@ open class AccountController {
         codex: any AccountClient,
         switchService: any SwitchServicing,
         subscriptionClient: (any SubscriptionClient)? = nil,
-        appServerRestarter: (@Sendable (URL) async throws -> Void)? = nil
+        appServerRestarter: (@Sendable (URL) async throws -> Void)? = nil,
+        activityProbe: @escaping @Sendable () async -> Int? = { 0 }
     ) {
         self.store = store
         self.codex = codex
         self.switchService = switchService
         self.subscriptionClient = subscriptionClient
         self.appServerRestarter = appServerRestarter
+        self.activityProbe = activityProbe
     }
 
     private func prepareForMutation() {
@@ -224,6 +238,7 @@ open class AccountController {
             guard !Task.isCancelled else { self.usageRefreshTask = nil; return }
             await self.cancelLiveSubscriptionRefresh()
             await self.performWeeklyUsageRefresh()
+            await self.completeCodexActivityCheck()
             self.usageRefreshTask = nil
             self.completeRefreshCycle()
         }
@@ -484,10 +499,40 @@ open class AccountController {
         return outcome
     }
 
+    public func refreshCodexActivity() async {
+        activeCodexSessions = await activityProbe()
+    }
+
+    // A nil probe (unknown) counts as busy: restarting under a live session loses its task.
+    private func restartAppServerIfRequested() async -> OperationError? {
+        guard settings.restartsAppServerDaemonAfterSwitch, appServerRestarter != nil else { return nil }
+        await refreshCodexActivity()
+        guard activeCodexSessions == 0 else {
+            pendingAppServerRestart = true
+            return nil
+        }
+        return await restartAppServer()
+    }
+
+    // Runs at the end of each refresh cycle, which a mutation cancels, so it never overlaps one.
+    func completeCodexActivityCheck() async {
+        await refreshCodexActivity()
+        guard pendingAppServerRestart else { return }
+        guard settings.restartsAppServerDaemonAfterSwitch else {
+            pendingAppServerRestart = false
+            return
+        }
+        guard !Task.isCancelled, !isMutating, !isAddingAccount, activeCodexSessions == 0 else { return }
+        isMutating = true
+        defer { isMutating = false }
+        if let failure = await restartAppServer() { visibleError = failure }
+    }
+
     // Runs only after a committed switch, so a failure returns a message and never undoes the switch.
     // With Desktop reopen on, Desktop is already running again when its daemon restarts.
-    private func restartAppServerIfRequested() async -> OperationError? {
-        guard settings.restartsAppServerDaemonAfterSwitch, let appServerRestarter else { return nil }
+    private func restartAppServer() async -> OperationError? {
+        pendingAppServerRestart = false
+        guard let appServerRestarter else { return nil }
         do {
             try await appServerRestarter(await store.activeCodexHome())
             return nil
@@ -660,6 +705,7 @@ open class AccountController {
 
     public func setRestartsAppServerDaemonAfterSwitch(_ enabled: Bool) async {
         await enqueueSettingsUpdate { $0.restartsAppServerDaemonAfterSwitch = enabled }
+        if !enabled { pendingAppServerRestart = false }
     }
 
     private func enqueueSettingsUpdate(

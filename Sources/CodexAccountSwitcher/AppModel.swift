@@ -38,9 +38,11 @@ final class AppModel: AccountController, @MainActor ObservableObject {
 
     override init(store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
                   subscriptionClient: (any SubscriptionClient)? = nil,
-                  appServerRestarter: (@Sendable (URL) async throws -> Void)? = nil) {
+                  appServerRestarter: (@Sendable (URL) async throws -> Void)? = nil,
+                  activityProbe: @escaping @Sendable () async -> Int? = { 0 }) {
         super.init(store: store, codex: codex, switchService: switchService,
-                   subscriptionClient: subscriptionClient, appServerRestarter: appServerRestarter)
+                   subscriptionClient: subscriptionClient, appServerRestarter: appServerRestarter,
+                   activityProbe: activityProbe)
         onWillChange = { [weak self] in self?.objectWillChange.send() }
         onChange = { [weak self] in self?.onSettledChange?() }
         refreshLaunchAtLoginStatus()
@@ -54,7 +56,8 @@ final class AppModel: AccountController, @MainActor ObservableObject {
             codex: codex,
             switchService: SwitchService(desktop: DesktopController(), store: store, codex: CredentialIdentity()),
             subscriptionClient: LiveSubscriptionClient(),
-            appServerRestarter: { try await AppServerDaemon().restart(codexHome: $0) }
+            appServerRestarter: { try await AppServerDaemon().restart(codexHome: $0) },
+            activityProbe: { await CodexActivity.probe() }
         )
     }
 

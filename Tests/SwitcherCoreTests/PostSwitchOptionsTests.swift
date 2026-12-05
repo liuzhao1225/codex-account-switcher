@@ -139,7 +139,7 @@ struct PostSwitchControllerTests {
     }
 }
 
-private actor PostSwitchRecorder {
+actor PostSwitchRecorder {
     private(set) var count = 0
     private(set) var homes: [URL] = []
     private(set) var reopenFlags: [Bool] = []
@@ -147,11 +147,11 @@ private actor PostSwitchRecorder {
     func switched(reopen: Bool) { reopenFlags.append(reopen) }
 }
 
-private struct PostSwitchError: LocalizedError, Sendable {
+struct PostSwitchError: LocalizedError, Sendable {
     var errorDescription: String? { "Injected post-switch failure" }
 }
 
-private struct PostSwitchService: SwitchServicing {
+struct PostSwitchService: SwitchServicing {
     let store: AccountStore
     let recorder: PostSwitchRecorder
     let switchFails: Bool
@@ -170,7 +170,7 @@ private struct PostSwitchService: SwitchServicing {
     }
 }
 
-private struct PostSwitchClient: AccountClient {
+struct PostSwitchClient: AccountClient {
     func readIdentity(profileHome: URL) async throws -> AccountIdentity {
         AccountIdentity(accountID: "acc-1", email: "one@example.test")
     }
@@ -186,7 +186,7 @@ private struct PostSwitchClient: AccountClient {
 }
 
 @MainActor
-private struct PostSwitchFixture {
+struct PostSwitchFixture {
     let root: URL
     let active: URL
     let store: AccountStore
@@ -195,7 +195,10 @@ private struct PostSwitchFixture {
     let firstID = UUID()
     let secondID = UUID()
 
-    init(switchFails: Bool = false, reopenFails: Bool = false, restartFails: Bool = false) throws {
+    init(
+        switchFails: Bool = false, reopenFails: Bool = false, restartFails: Bool = false,
+        activityProbe: @escaping @Sendable () async -> Int? = { 0 }
+    ) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("switcher-post-switch-\(UUID())")
         active = root.appendingPathComponent("active")
         try FileManager.default.createDirectory(at: active, withIntermediateDirectories: true)
@@ -210,7 +213,8 @@ private struct PostSwitchFixture {
             appServerRestarter: { home in
                 await recorder.restarted(home: home)
                 if restartFails { throw PostSwitchError() }
-            }
+            },
+            activityProbe: activityProbe
         )
         try TestAuthFixture.authJSON(accountID: "acc-1", email: "one@example.test", accessToken: "acc-1")
             .write(to: active.appendingPathComponent("auth.json"))

@@ -59,6 +59,7 @@ struct MenuBarPopover: View {
         .task {
             await model.start()
             model.refreshWeeklyUsage()
+            await model.refreshCodexActivity()
         }
     }
 
@@ -80,6 +81,15 @@ struct MenuBarPopover: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
                 .background(.orange.opacity(0.08))
+            }
+
+            if let sessions = model.activeCodexSessions, sessions > 0 {
+                Text(model.format("codex_busy_indicator", String(sessions)))
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
             }
 
             if model.accounts.isEmpty {
@@ -217,6 +227,13 @@ private struct SwitchConfirmationPage: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if model.settings.restartsAppServerDaemonAfterSwitch,
+                   let sessions = model.activeCodexSessions, sessions > 0 {
+                    Text(model.format("codex_busy_warning", String(sessions)))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 HStack(spacing: 7) {
                     Button(model.text("cancel"), action: onCancel)
