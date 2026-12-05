@@ -83,13 +83,20 @@ struct MenuBarPopover: View {
                 .background(.orange.opacity(0.08))
             }
 
-            if let sessions = model.activeCodexSessions, sessions > 0 {
-                Text(model.format("codex_busy_indicator", String(sessions)))
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+            if model.pendingAppServerRestart || (model.activeCodexSessions ?? 0) > 0 {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let sessions = model.activeCodexSessions, sessions > 0 {
+                        Text(model.format("codex_busy_indicator", String(sessions)))
+                    }
+                    if model.pendingAppServerRestart {
+                        Text(model.text("codex_restart_pending"))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
             }
 
             if model.accounts.isEmpty {
@@ -250,6 +257,7 @@ private struct SwitchConfirmationPage: View {
             }
             .padding(14)
         }
+        .task { await model.refreshCodexActivity() }
     }
 }
 

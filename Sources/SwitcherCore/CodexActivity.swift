@@ -1,44 +1,35 @@
 import Foundation
 
-/// Detects running interactive Codex sessions (TUI, `exec`, `resume`, ...) from a process listing.
+/// Detects running interactive Codex sessions (TUI, `exec`, `resume`, ...) from process listings.
 public enum CodexActivity {
-    /// An extra "this command line is a busy Codex session" matcher, for wrappers the built-in rule ignores.
-    public struct Rule: Sendable, Equatable {
-        public var basename: String
-        public var firstArgSuffix: String
-        public var secondArg: String?
-
-        public init(basename: String, firstArgSuffix: String = "", secondArg: String? = nil) {
-            self.basename = basename
-            self.firstArgSuffix = firstArgSuffix
-            self.secondArg = secondArg
-        }
-
-        fileprivate func matches(_ argv: [Substring]) -> Bool {
-            guard argv.count > 1, Self.basename(of: argv[0]) == basename, argv[1].hasSuffix(firstArgSuffix) else {
-                return false
-            }
-            guard let secondArg else { return true }
-            return argv.count > 2 && argv[2] == secondArg
-        }
-
-        fileprivate static func basename(of path: Substring) -> Substring {
-            path.split(separator: "/").last ?? path
-        }
-    }
-
     // Long-lived servers the Codex CLI spawns itself; they do not mean a user is mid-task.
     private static let serverSubcommands: Set<Substring> = ["app-server", "mcp-server", "remote-control"]
+    // Global options whose value is the next token; every other leading `-x` / `--x[=v]` is one token.
+    private static let valueOptions: Set<Substring> = [
+        "-c", "--config", "-p", "--profile", "-m", "--model", "-C", "--cd",
+        "-s", "--sandbox", "-a", "--ask-for-approval",
+    ]
 
-    /// PIDs of busy Codex processes in `ps -axo pid=,ppid=,args=` output, excluding `ownPID` and its descendants.
-    /// Only the native `codex` binary matches, so `node …/bin/codex` shims and shell wrappers are not double-counted.
-    public static func busyPIDs(psOutput: String, ownPID: Int32, extraRules: [Rule] = []) -> [Int32] {
-        var rows: [(pid: Int32, argv: [Substring])] = []
+    /// PIDs of busy Codex processes, excluding `ownPID` and its descendants.
+    ///
+    /// `commOutput` is `ps -axo pid=,ppid=,comm=` and `argsOutput` is `ps -axo pid=,args=`; they are joined on pid
+    /// because `args` is unquoted, so only `comm` gives the executable path when it contains spaces.
+    /// Only the native `codex` binary matches, so `node …/bin/codex` shims and shell wrappers are not counted.
+    public static func busyPIDs(commOutput: String, argsOutput: String, ownPID: Int32) -> [Int32] {
+        var argsByPID: [Int32: Substring] = [:]
+        for line in argsOutput.split(whereSeparator: \.isNewline) {
+            let fields = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+            if fields.count == 2, let pid = Int32(fields[0]) { argsByPID[pid] = fields[1] }
+        }
+
+        var processes: [(pid: Int32, executable: Substring, arguments: [Substring])] = []
         var children: [Int32: [Int32]] = [:]
-        for line in psOutput.split(whereSeparator: \.isNewline) {
+        for line in commOutput.split(whereSeparator: \.isNewline) {
             let fields = line.split(maxSplits: 2, whereSeparator: \.isWhitespace)
-            guard fields.count == 3, let pid = Int32(fields[0]), let ppid = Int32(fields[1]) else { continue }
-            rows.append((pid, fields[2].split(maxSplits: 3, whereSeparator: \.isWhitespace)))
+            guard fields.count == 3, let pid = Int32(fields[0]), let ppid = Int32(fields[1]),
+                  let args = argsByPID[pid] else { continue }
+            let executable = fields[2].trimmingCharacters(in: .whitespaces)
+            processes.append((pid, Substring(executable), arguments(of: args, afterExecutable: executable)))
             children[ppid, default: []].append(pid)
         }
 
@@ -50,19 +41,32 @@ public enum CodexActivity {
             }
         }
 
-        return rows.filter { row in
-            !ownTree.contains(row.pid) && (isBusyCodex(row.argv) || extraRules.contains { $0.matches(row.argv) })
-        }.map(\.pid)
+        return processes.filter { !ownTree.contains($0.pid) && isBusyCodex($0.executable, $0.arguments) }.map(\.pid)
     }
 
-    private static func isBusyCodex(_ argv: [Substring]) -> Bool {
-        guard let executable = argv.first, Rule.basename(of: executable) == "codex" else { return false }
-        return argv.dropFirst().first.map { !serverSubcommands.contains($0) } ?? true
+    // argv[0] is usually the `comm` path, but a process may be started via PATH lookup or retitle itself.
+    private static func arguments(of args: Substring, afterExecutable executable: String) -> [Substring] {
+        if args.hasPrefix(executable) {
+            let rest = args.dropFirst(executable.count)
+            if rest.isEmpty || rest.first?.isWhitespace == true { return rest.split(whereSeparator: \.isWhitespace) }
+        }
+        return Array(args.split(whereSeparator: \.isWhitespace).dropFirst())
     }
 
-    /// Localization keys for the switch-confirmation warning; empty when no session is known to be running.
+    private static func isBusyCodex(_ executable: Substring, _ arguments: [Substring]) -> Bool {
+        guard executable.split(separator: "/").last == "codex" else { return false }
+        var rest = arguments[...]
+        while let token = rest.first, token.hasPrefix("-") {
+            rest.removeFirst()
+            if valueOptions.contains(token), !rest.isEmpty { rest.removeFirst() }
+        }
+        return rest.first.map { !serverSubcommands.contains($0) } ?? true
+    }
+
+    /// Localization keys for the switch-confirmation warning; empty when no session is running.
     public static func switchWarningKeys(sessions: Int?, restartsAppServer: Bool) -> [String] {
-        guard let sessions, sessions > 0 else { return [] }
+        guard let sessions else { return ["codex_unknown_warning"] }
+        guard sessions > 0 else { return [] }
         return restartsAppServer ? ["codex_busy_warning", "codex_busy_restart_wait"] : ["codex_busy_warning"]
     }
 
@@ -70,21 +74,28 @@ public enum CodexActivity {
     /// Callers must treat nil as busy.
     public static func probe() async -> Int? {
         #if os(macOS)
-        let output: String? = await withCheckedContinuation { continuation in
-            DispatchQueue.global().async { continuation.resume(returning: runPS()) }
+        let outputs: (comm: String, args: String)? = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                guard let comm = runPS("pid=,ppid=,comm="), let args = runPS("pid=,args=") else {
+                    return continuation.resume(returning: nil)
+                }
+                continuation.resume(returning: (comm, args))
+            }
         }
-        guard let output else { return nil }
-        return busyPIDs(psOutput: output, ownPID: ProcessInfo.processInfo.processIdentifier).count
+        guard let outputs else { return nil }
+        return busyPIDs(
+            commOutput: outputs.comm, argsOutput: outputs.args, ownPID: ProcessInfo.processInfo.processIdentifier
+        ).count
         #else
         return nil
         #endif
     }
 
     #if os(macOS)
-    private static func runPS() -> String? {
+    private static func runPS(_ format: String) -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-axo", "pid=,ppid=,args="]
+        process.arguments = ["-axo", format]
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         let pipe = Pipe()

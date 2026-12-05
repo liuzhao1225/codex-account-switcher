@@ -76,32 +76,74 @@ private let cliSessions = """
  90023 1 /opt/homebrew/bin/node /Users/user/plugins/codex/scripts/codex-companion.mjs task --write
 """
 
+// Splits `pid ppid executable args…` rows (executable without spaces) into the two `ps` listings the parser takes.
+private func busyPIDs(_ rows: String, ownPID: Int32 = 99_999) -> [Int32] {
+    var comm: [String] = [], args: [String] = []
+    for row in rows.split(whereSeparator: \.isNewline) {
+        let fields = row.split(maxSplits: 2, whereSeparator: \.isWhitespace)
+        guard fields.count == 3 else { continue }
+        comm.append("\(fields[0]) \(fields[1]) \(fields[2].split(separator: " ")[0])")
+        args.append("\(fields[0]) \(fields[2])")
+    }
+    return CodexActivity.busyPIDs(
+        commOutput: comm.joined(separator: "\n"), argsOutput: args.joined(separator: "\n"), ownPID: ownPID
+    )
+}
+
 struct CodexActivityTests {
     @Test func busyParserFixture() {
-        #expect(CodexActivity.busyPIDs(psOutput: realPS, ownPID: 99_999) == [])
+        #expect(busyPIDs(realPS) == [])
     }
 
     @Test func busyParserCountsCliSessions() {
-        let busy = CodexActivity.busyPIDs(psOutput: realPS + "\n" + cliSessions, ownPID: 99_999)
         // The node shim parent (90004) is skipped; only its native child (90005) counts.
-        #expect(busy == [90001, 90002, 90003, 90005, 90006])
+        #expect(busyPIDs(realPS + "\n" + cliSessions) == [90001, 90002, 90003, 90005, 90006])
     }
 
     @Test func busyParserExcludesOwnTree() {
         let own = """
-         70000 1 /Applications/Codex Account Switcher.app/Contents/MacOS/CodexAccountSwitcher
+         70000 1 /Applications/CodexAccountSwitcher
          70001 70000 \(nativeCodex) app-server
          70002 70001 \(nativeCodex) exec "own grandchild"
          70003 70000 \(nativeCodex)
         """
-        #expect(CodexActivity.busyPIDs(psOutput: own + "\n" + cliSessions, ownPID: 70_000) == [90001, 90002, 90003, 90005, 90006])
-        #expect(CodexActivity.busyPIDs(psOutput: own, ownPID: 99_999) == [70002, 70003])
+        #expect(busyPIDs(own + "\n" + cliSessions, ownPID: 70_000) == [90001, 90002, 90003, 90005, 90006])
+        #expect(busyPIDs(own) == [70002, 70003])
     }
 
-    @Test func busyParserExtraRules() {
-        let rule = CodexActivity.Rule(basename: "node", firstArgSuffix: "codex-companion.mjs", secondArg: "task")
-        let busy = CodexActivity.busyPIDs(psOutput: cliSessions, ownPID: 99_999, extraRules: [rule])
-        #expect(busy == [90001, 90002, 90003, 90005, 90006, 90023])
+    @Test func busyParserHandlesSpacesInExecutablePath() {
+        let comm = """
+         1 0 /Users/Jane Doe/.npm/bin/codex
+         2 0 /Users/Jane Doe/.npm/bin/not-codex
+         3 0 /Users/Jane Doe/.npm/bin/codex
+         4 0 /Users/Jane Doe/codex/bin/node
+        """
+        let args = """
+         1 /Users/Jane Doe/.npm/bin/codex exec fix
+         2 /Users/Jane Doe/.npm/bin/not-codex exec fix
+         3 /Users/Jane Doe/.npm/bin/codex app-server
+         4 /Users/Jane Doe/codex/bin/node script.js exec
+        """
+        #expect(CodexActivity.busyPIDs(commOutput: comm, argsOutput: args, ownPID: 99_999) == [1])
+    }
+
+    @Test func busyParserHandlesRetitledAndPathLookupArgv() {
+        let comm = " 1 0 /opt/homebrew/bin/codex\n 2 0 /opt/homebrew/bin/codex"
+        let args = " 1 codex exec fix\n 2 codex mcp-server"
+        #expect(CodexActivity.busyPIDs(commOutput: comm, argsOutput: args, ownPID: 99_999) == [1])
+    }
+
+    @Test func busyParserSkipsLeadingOptionsToFindSubcommand() {
+        let rows = """
+         1 0 /bin/codex -c k=v app-server
+         2 0 /bin/codex -m gpt exec fix
+         3 0 /bin/codex --config=k=v --model gpt-5 mcp-server
+         4 0 /bin/codex --sandbox workspace-write -a never remote-control
+         5 0 /bin/codex --full-auto "do it"
+         6 0 /bin/codex -c k=v
+         7 0 /bin/codex -p work resume --last
+        """
+        #expect(busyPIDs(rows) == [2, 5, 6, 7])
     }
 
     @Test func switchWarningShownWheneverSessionsRunning() {
@@ -109,11 +151,11 @@ struct CodexActivityTests {
         #expect(CodexActivity.switchWarningKeys(sessions: 1, restartsAppServer: true)
             == ["codex_busy_warning", "codex_busy_restart_wait"])
         #expect(CodexActivity.switchWarningKeys(sessions: 0, restartsAppServer: true) == [])
-        #expect(CodexActivity.switchWarningKeys(sessions: nil, restartsAppServer: true) == [])
+        #expect(CodexActivity.switchWarningKeys(sessions: nil, restartsAppServer: true) == ["codex_unknown_warning"])
     }
 
     @Test func busyParserSkipsMalformedLines() {
-        #expect(CodexActivity.busyPIDs(psOutput: "\n garbage\n 12\n 12 1\n x y z\n", ownPID: 99_999) == [])
+        #expect(CodexActivity.busyPIDs(commOutput: "\n garbage\n 12\n 12 1\n x y z\n", argsOutput: "12 a", ownPID: 1) == [])
     }
 }
 

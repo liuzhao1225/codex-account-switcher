@@ -516,6 +516,7 @@ open class AccountController {
 
     // Runs at the end of each refresh cycle, which a mutation cancels, so it never overlaps one.
     func completeCodexActivityCheck() async {
+        guard !Task.isCancelled else { return }
         await refreshCodexActivity()
         guard pendingAppServerRestart else { return }
         guard settings.restartsAppServerDaemonAfterSwitch else {

@@ -136,6 +136,8 @@ public enum L10n {
             "codex_busy_indicator": "%@ Codex running",
             "codex_busy_warning": "%@ Codex session(s) running. They keep using the current account until restarted.",
             "codex_busy_restart_wait": "The app-server restart will wait until they finish.",
+            "codex_unknown_warning": "Couldn't check for running Codex sessions.",
+            "codex_restart_pending": "App-server restart pending until Codex sessions finish.",
         ],
         .simplifiedChinese: [
             "settings_general": "通用",
@@ -249,6 +251,8 @@ public enum L10n {
             "codex_busy_indicator": "%@ 个 Codex 运行中",
             "codex_busy_warning": "%@ 个 Codex 会话正在运行，重启前它们会继续使用当前账号。",
             "codex_busy_restart_wait": "app-server 重启将等它们结束后再执行。",
+            "codex_unknown_warning": "无法检查正在运行的 Codex 会话。",
+            "codex_restart_pending": "app-server 重启待执行，等待 Codex 会话结束。",
         ],
         .italian: [
             "settings_general": "Generali",
@@ -362,6 +366,8 @@ public enum L10n {
             "codex_busy_indicator": "%@ Codex in esecuzione",
             "codex_busy_warning": "%@ sessioni Codex in esecuzione. Continuano a usare l'account attuale finché non vengono riavviate.",
             "codex_busy_restart_wait": "Il riavvio dell'app-server attenderà la loro conclusione.",
+            "codex_unknown_warning": "Impossibile verificare le sessioni Codex in esecuzione.",
+            "codex_restart_pending": "Riavvio dell'app-server in attesa che le sessioni Codex terminino.",
         ],
     ]
 }
