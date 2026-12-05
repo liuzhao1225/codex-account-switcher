@@ -127,6 +127,11 @@ public enum L10n {
             "active_unconfirmed": "Active account could not be confirmed",
             "switched_reopen_title": "Account switched",
             "switched_reopen_message": "The selected account is active, but Codex Desktop could not be reopened. Open Codex manually to continue.",
+            "reopen_desktop_after_switch": "Reopen Codex Desktop after switching",
+            "restart_app_server_after_switch": "Restart Codex app-server after switching",
+            "restart_app_server_hint": "Restarts the Codex app-server daemon so running Codex sessions pick up the new account.",
+            "switched_restart_failed_title": "Account switched",
+            "switched_restart_failed_message": "The selected account is active, but the Codex app-server daemon could not be restarted. Restart Codex manually to use the new account.",
         ],
         .simplifiedChinese: [
             "settings_general": "通用",
@@ -231,6 +236,11 @@ public enum L10n {
             "active_unconfirmed": "无法确认当前账号",
             "switched_reopen_title": "账号已切换",
             "switched_reopen_message": "所选账号已经生效，但 Codex Desktop 未能重新打开。请手动打开 Codex 继续使用。",
+            "reopen_desktop_after_switch": "切换后重新打开 Codex Desktop",
+            "restart_app_server_after_switch": "切换后重启 Codex app-server",
+            "restart_app_server_hint": "重启 Codex app-server 守护进程，让正在运行的 Codex 使用新账号。",
+            "switched_restart_failed_title": "账号已切换",
+            "switched_restart_failed_message": "所选账号已经生效，但 Codex app-server 守护进程未能重启。请手动重启 Codex 以使用新账号。",
         ],
         .italian: [
             "settings_general": "Generali",
@@ -335,6 +345,11 @@ public enum L10n {
             "active_unconfirmed": "Impossibile verificare l'account attivo",
             "switched_reopen_title": "Account cambiato",
             "switched_reopen_message": "L'account selezionato è attivo, ma Codex Desktop non è stato riaperto. Apri Codex manualmente per continuare.",
+            "reopen_desktop_after_switch": "Riapri Codex Desktop dopo il cambio",
+            "restart_app_server_after_switch": "Riavvia l’app-server di Codex dopo il cambio",
+            "restart_app_server_hint": "Riavvia il daemon app-server di Codex così le sessioni Codex in esecuzione usano il nuovo account.",
+            "switched_restart_failed_title": "Account cambiato",
+            "switched_restart_failed_message": "L'account selezionato è attivo, ma il daemon app-server di Codex non è stato riavviato. Riavvia Codex manualmente per usare il nuovo account.",
         ],
     ]
 }

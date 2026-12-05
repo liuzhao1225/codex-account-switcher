@@ -5,6 +5,12 @@ private enum UsageRefreshResult: Sendable {
     case failure(UUID, String)
 }
 
+enum SwitchOutcome: Sendable {
+    case committed
+    case failed
+    case notAttempted
+}
+
 @MainActor
 open class AccountController {
     public var onWillChange: (@MainActor () -> Void)?
@@ -60,6 +66,7 @@ open class AccountController {
     private let codex: any AccountClient
     private let subscriptionClient: (any SubscriptionClient)?
     private let switchService: any SwitchServicing
+    private let appServerRestarter: (@Sendable () async throws -> Void)?
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
     private var startTask: Task<Void, Never>?
@@ -82,12 +89,14 @@ open class AccountController {
         store: AccountStore,
         codex: any AccountClient,
         switchService: any SwitchServicing,
-        subscriptionClient: (any SubscriptionClient)? = nil
+        subscriptionClient: (any SubscriptionClient)? = nil,
+        appServerRestarter: (@Sendable () async throws -> Void)? = nil
     ) {
         self.store = store
         self.codex = codex
         self.switchService = switchService
         self.subscriptionClient = subscriptionClient
+        self.appServerRestarter = appServerRestarter
     }
 
     private func prepareForMutation() {
@@ -420,14 +429,20 @@ open class AccountController {
     }
 
     public func switchAccount(to id: UUID) async {
-        guard !isMutating, !isAddingAccount else { return }
+        _ = await performSwitch(to: id)
+    }
+
+    func performSwitch(to id: UUID) async -> SwitchOutcome {
+        guard !isMutating, !isAddingAccount else { return .notAttempted }
         isMutating = true
         defer { isMutating = false; refreshWeeklyUsage() }
+        var outcome = SwitchOutcome.failed
         do {
             try await cancelUsageRefresh()
             try await syncActiveIdentity()
-            guard id != activeAccountID else { return }
-            try await switchService.switchAccount(to: id)
+            guard id != activeAccountID else { return .notAttempted }
+            try await switchService.switchAccount(to: id, reopenDesktop: settings.reopensDesktopAfterSwitch)
+            outcome = .committed
             let registry = try await store.loadRegistry()
             withBatchedUpdates {
                 apply(registry)
@@ -436,23 +451,23 @@ open class AccountController {
             await refreshSubscriptionSnapshots()
         } catch let error as OperationError {
             if error.stage == .reopenDesktop {
+                outcome = .committed
                 do {
                     let registry = try await store.loadRegistry()
                     withBatchedUpdates {
                         apply(registry)
                         activeIdentityConfirmed = true
                     }
+                    visibleError = OperationError(
+                        stage: .reopenDesktop,
+                        titleKey: "switched_reopen_title",
+                        messageKey: "switched_reopen_message",
+                        message: text("switched_reopen_message"),
+                        underlyingDescription: error.underlyingDescription
+                    )
                 } catch {
                     reportError(error)
-                    return
                 }
-                visibleError = OperationError(
-                    stage: .reopenDesktop,
-                    titleKey: "switched_reopen_title",
-                    messageKey: "switched_reopen_message",
-                    message: text("switched_reopen_message"),
-                    underlyingDescription: error.underlyingDescription
-                )
             } else {
                 withBatchedUpdates {
                     if error.stage == .saveCurrentCredential { activeIdentityConfirmed = false }
@@ -461,6 +476,24 @@ open class AccountController {
             }
         } catch {
             reportError(error)
+        }
+        if outcome == .committed { await restartAppServerIfRequested() }
+        return outcome
+    }
+
+    // The switch is already committed here, so a failure must only surface a message.
+    private func restartAppServerIfRequested() async {
+        guard settings.restartsAppServerDaemonAfterSwitch, let appServerRestarter else { return }
+        do {
+            try await appServerRestarter()
+        } catch {
+            visibleError = OperationError(
+                stage: nil,
+                titleKey: "switched_restart_failed_title",
+                messageKey: "switched_restart_failed_message",
+                message: text("switched_restart_failed_message"),
+                underlyingDescription: String(describing: error)
+            )
         }
     }
 
@@ -614,6 +647,14 @@ open class AccountController {
                 try await self.store.appendResetExpiryLog([ResetExpiryEvent(timestamp: Date(), event: "disabled")])
             }
         }
+    }
+
+    public func setReopensDesktopAfterSwitch(_ enabled: Bool) async {
+        await enqueueSettingsUpdate { $0.reopensDesktopAfterSwitch = enabled }
+    }
+
+    public func setRestartsAppServerDaemonAfterSwitch(_ enabled: Bool) async {
+        await enqueueSettingsUpdate { $0.restartsAppServerDaemonAfterSwitch = enabled }
     }
 
     private func enqueueSettingsUpdate(
