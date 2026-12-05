@@ -213,7 +213,7 @@ private struct SwitchConfirmationPage: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
-                Text(model.text("switch_body"))
+                Text(model.text(model.settings.reopensDesktopAfterSwitch ? "switch_body" : "switch_body_no_reopen"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
