@@ -740,7 +740,10 @@ open class AccountController {
 
     public func setAutoSwitchThreshold(_ threshold: Int?) async throws {
         if let threshold, !AppSettings.autoSwitchThresholdRange.contains(threshold) {
-            throw AccountStoreError.invalidUsageThreshold
+            throw OperationError(
+                stage: nil, titleKey: "operation_failed", messageKey: "auto_switch_invalid_threshold",
+                message: text("auto_switch_invalid_threshold"), underlyingDescription: nil
+            )
         }
         try await enqueueThrowingSettingsUpdate { $0.autoSwitchThreshold = threshold }
     }

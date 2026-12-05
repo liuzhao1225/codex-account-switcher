@@ -30,8 +30,14 @@ struct AutoSwitchControllerTests {
         let fixture = try AutoSwitchFixture()
         defer { fixture.clean() }
         try await fixture.start(threshold: nil)
-        await #expect(throws: AccountStoreError.invalidUsageThreshold) { try await fixture.model.setAutoSwitchThreshold(0) }
-        await #expect(throws: AccountStoreError.invalidUsageThreshold) { try await fixture.model.setAutoSwitchThreshold(100) }
+        for invalid in [0, 100] {
+            do {
+                try await fixture.model.setAutoSwitchThreshold(invalid)
+                Issue.record("threshold \(invalid) was accepted")
+            } catch let error as OperationError {
+                #expect(error.messageKey == "auto_switch_invalid_threshold")
+            }
+        }
         try await fixture.model.setAutoSwitchThreshold(30)
         #expect(try await fixture.store.loadSettings().autoSwitchThreshold == 30)
         try await fixture.model.setAutoSwitchThreshold(nil)
@@ -139,6 +145,23 @@ struct AutoSwitchControllerTests {
 
         #expect(fixture.committed.isEmpty)
         #expect(fixture.messages.count == 1)
+        await fixture.finish()
+    }
+
+    // Host.swift reports Desktop as always running so a hand-edited settings file cannot auto-switch there.
+    @Test func autoSwitchInertWhenDesktopAlwaysRunning() async throws {
+        let fixture = try AutoSwitchFixture()
+        defer { fixture.clean() }
+        fixture.env.with {
+            $0.usage[fixture.a] = fixture.usage(5)
+            $0.desktopRunning = true
+        }
+        try await fixture.start(threshold: 20)
+        for _ in 0..<3 { await fixture.refresh() }
+
+        #expect(fixture.env.with { $0.switchAttempts }.isEmpty)
+        #expect(fixture.committed.isEmpty)
+        #expect(fixture.model.pendingAppServerRestart == false)
         await fixture.finish()
     }
 

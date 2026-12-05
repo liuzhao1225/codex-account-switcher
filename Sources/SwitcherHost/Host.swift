@@ -130,7 +130,10 @@ final class Host {
                 store: store,
                 codex: codex,
                 switchService: SwitchService(desktop: DesktopAdapter(host: self), store: store, codex: CredentialIdentity()),
-                subscriptionClient: LiveSubscriptionClient()
+                subscriptionClient: LiveSubscriptionClient(),
+                // Desktop and busy sessions cannot be detected here, and closing Desktop kills tasks:
+                // report it as always running so a hand-edited autoSwitchThreshold stays deferred.
+                desktopRunningProbe: { true }
             )
             controller = model
             await model.start()

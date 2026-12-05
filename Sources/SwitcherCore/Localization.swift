@@ -145,6 +145,7 @@ public enum L10n {
             "auto_switch_deferred": "%@ is low on quota. Will switch when Codex is idle. Close Codex Desktop to switch.",
             "auto_switch_no_candidate": "%@ is low on quota and no other account has enough left to switch to.",
             "auto_switch_flipped_back": "A running Codex process switched back from %@. Auto-switch is paused until the active account recovers.",
+            "auto_switch_invalid_threshold": "Auto-switch requires a threshold from 1% to 99%.",
         ],
         .simplifiedChinese: [
             "settings_general": "通用",
@@ -267,6 +268,7 @@ public enum L10n {
             "auto_switch_deferred": "%@ 额度不足。Codex 空闲后将自动切换；关闭 Codex Desktop 即可切换。",
             "auto_switch_no_candidate": "%@ 额度不足，且没有其他账号有足够额度可切换。",
             "auto_switch_flipped_back": "正在运行的 Codex 进程把账号切回了 %@。当前账号恢复前自动切换已暂停。",
+            "auto_switch_invalid_threshold": "自动切换需要 1% 到 99% 之间的阈值。",
         ],
         .italian: [
             "settings_general": "Generali",
@@ -389,6 +391,7 @@ public enum L10n {
             "auto_switch_deferred": "La quota di %@ è bassa. Il cambio avverrà quando Codex sarà inattivo. Chiudi Codex Desktop per cambiare.",
             "auto_switch_no_candidate": "La quota di %@ è bassa e nessun altro account ha abbastanza quota per il cambio.",
             "auto_switch_flipped_back": "Un processo Codex in esecuzione è tornato da %@. Il cambio automatico è sospeso finché l’account attivo non si riprende.",
+            "auto_switch_invalid_threshold": "Il cambio automatico richiede una soglia dall’1% al 99%.",
         ],
     ]
 }
