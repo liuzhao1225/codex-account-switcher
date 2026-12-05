@@ -66,7 +66,7 @@ open class AccountController {
     private let codex: any AccountClient
     private let subscriptionClient: (any SubscriptionClient)?
     private let switchService: any SwitchServicing
-    private let appServerRestarter: (@Sendable () async throws -> Void)?
+    private let appServerRestarter: (@Sendable (URL) async throws -> Void)?
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
     private var startTask: Task<Void, Never>?
@@ -90,7 +90,7 @@ open class AccountController {
         codex: any AccountClient,
         switchService: any SwitchServicing,
         subscriptionClient: (any SubscriptionClient)? = nil,
-        appServerRestarter: (@Sendable () async throws -> Void)? = nil
+        appServerRestarter: (@Sendable (URL) async throws -> Void)? = nil
     ) {
         self.store = store
         self.codex = codex
@@ -448,6 +448,7 @@ open class AccountController {
                 apply(registry)
                 activeIdentityConfirmed = true
             }
+            if let failure = await restartAppServerIfRequested() { visibleError = failure }
             await refreshSubscriptionSnapshots()
         } catch let error as OperationError {
             if error.stage == .reopenDesktop {
@@ -468,6 +469,8 @@ open class AccountController {
                 } catch {
                     reportError(error)
                 }
+                // The reopen notice stays; a restart failure on top of it is not shown.
+                _ = await restartAppServerIfRequested()
             } else {
                 withBatchedUpdates {
                     if error.stage == .saveCurrentCredential { activeIdentityConfirmed = false }
@@ -476,18 +479,20 @@ open class AccountController {
             }
         } catch {
             reportError(error)
+            if outcome == .committed, let failure = await restartAppServerIfRequested() { visibleError = failure }
         }
-        if outcome == .committed { await restartAppServerIfRequested() }
         return outcome
     }
 
-    // The switch is already committed here, so a failure must only surface a message.
-    private func restartAppServerIfRequested() async {
-        guard settings.restartsAppServerDaemonAfterSwitch, let appServerRestarter else { return }
+    // Runs only after a committed switch, so a failure returns a message and never undoes the switch.
+    // With Desktop reopen on, Desktop is already running again when its daemon restarts.
+    private func restartAppServerIfRequested() async -> OperationError? {
+        guard settings.restartsAppServerDaemonAfterSwitch, let appServerRestarter else { return nil }
         do {
-            try await appServerRestarter()
+            try await appServerRestarter(await store.activeCodexHome())
+            return nil
         } catch {
-            visibleError = OperationError(
+            return OperationError(
                 stage: nil,
                 titleKey: "switched_restart_failed_title",
                 messageKey: "switched_restart_failed_message",

@@ -34,6 +34,29 @@ struct PostSwitchControllerTests {
         await fixture.model.waitForWeeklyUsageRefresh()
     }
 
+    @Test func restartReceivesActiveCodexHome() async throws {
+        let fixture = try PostSwitchFixture()
+        defer { fixture.clean() }
+        try await fixture.start(restartEnabled: true)
+
+        await fixture.model.switchAccount(to: fixture.secondID)
+
+        #expect(await fixture.restarts.homes == [fixture.active])
+        await fixture.model.waitForWeeklyUsageRefresh()
+    }
+
+    @Test func reopenFailureNoticeSurvivesRestartFailure() async throws {
+        let fixture = try PostSwitchFixture(reopenFails: true, restartFails: true)
+        defer { fixture.clean() }
+        try await fixture.start(restartEnabled: true)
+
+        await fixture.model.switchAccount(to: fixture.secondID)
+
+        #expect(await fixture.restarts.count == 1)
+        #expect(fixture.model.visibleError?.titleKey == "switched_reopen_title")
+        await fixture.model.waitForWeeklyUsageRefresh()
+    }
+
     @Test func restartFailureKeepsSwitch() async throws {
         let fixture = try PostSwitchFixture(restartFails: true)
         defer { fixture.clean() }
@@ -118,8 +141,9 @@ struct PostSwitchControllerTests {
 
 private actor PostSwitchRecorder {
     private(set) var count = 0
+    private(set) var homes: [URL] = []
     private(set) var reopenFlags: [Bool] = []
-    func restarted() { count += 1 }
+    func restarted(home: URL) { count += 1; homes.append(home) }
     func switched(reopen: Bool) { reopenFlags.append(reopen) }
 }
 
@@ -164,6 +188,7 @@ private struct PostSwitchClient: AccountClient {
 @MainActor
 private struct PostSwitchFixture {
     let root: URL
+    let active: URL
     let store: AccountStore
     let model: AccountController
     let restarts = PostSwitchRecorder()
@@ -172,7 +197,7 @@ private struct PostSwitchFixture {
 
     init(switchFails: Bool = false, reopenFails: Bool = false, restartFails: Bool = false) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("switcher-post-switch-\(UUID())")
-        let active = root.appendingPathComponent("active")
+        active = root.appendingPathComponent("active")
         try FileManager.default.createDirectory(at: active, withIntermediateDirectories: true)
         store = AccountStore(baseURL: root.appendingPathComponent("store"), activeHomeURL: active)
         let recorder = restarts
@@ -182,8 +207,8 @@ private struct PostSwitchFixture {
             switchService: PostSwitchService(
                 store: store, recorder: recorder, switchFails: switchFails, reopenFails: reopenFails
             ),
-            appServerRestarter: {
-                await recorder.restarted()
+            appServerRestarter: { home in
+                await recorder.restarted(home: home)
                 if restartFails { throw PostSwitchError() }
             }
         )

@@ -38,7 +38,7 @@ final class AppModel: AccountController, @MainActor ObservableObject {
 
     override init(store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
                   subscriptionClient: (any SubscriptionClient)? = nil,
-                  appServerRestarter: (@Sendable () async throws -> Void)? = nil) {
+                  appServerRestarter: (@Sendable (URL) async throws -> Void)? = nil) {
         super.init(store: store, codex: codex, switchService: switchService,
                    subscriptionClient: subscriptionClient, appServerRestarter: appServerRestarter)
         onWillChange = { [weak self] in self?.objectWillChange.send() }
@@ -54,7 +54,7 @@ final class AppModel: AccountController, @MainActor ObservableObject {
             codex: codex,
             switchService: SwitchService(desktop: DesktopController(), store: store, codex: CredentialIdentity()),
             subscriptionClient: LiveSubscriptionClient(),
-            appServerRestarter: { try await AppServerDaemon().restart() }
+            appServerRestarter: { try await AppServerDaemon().restart(codexHome: $0) }
         )
     }
 

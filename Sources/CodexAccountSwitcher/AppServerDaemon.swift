@@ -21,13 +21,25 @@ struct AppServerDaemon: Sendable {
     var locator = CodexExecutableLocator()
     var timeout: Duration = .seconds(20)
 
-    func restart() async throws {
-        // The daemon being restarted is the one under the user's default CODEX_HOME,
-        // not whichever profile this app may have been launched with.
+    /// The deadline covers locating the binary as well as the restart itself.
+    func restart(codexHome: URL) async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { try await run(codexHome: codexHome) }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                throw AppServerDaemonError.timedOut
+            }
+            defer { group.cancelAll() }
+            try await group.next()
+        }
+    }
+
+    private func run(codexHome: URL) async throws {
+        // The daemon lives under the active Codex home, which may differ from the one this app was launched with.
         var environment = ProcessInfo.processInfo.environment
-        environment.removeValue(forKey: "CODEX_HOME")
+        environment["CODEX_HOME"] = codexHome.path
         var launch = try await locator.launchConfigurationAsync(environment: environment)
-        launch.environment.removeValue(forKey: "CODEX_HOME")
+        launch.environment["CODEX_HOME"] = codexHome.path
 
         let process = Process()
         process.executableURL = launch.executable
@@ -40,33 +52,56 @@ struct AppServerDaemon: Sendable {
 
         // A restarted daemon can inherit this pipe and keep it open, so never wait for EOF.
         let stderr = BoundedOutput()
-        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+        let stderrHandle = stderrPipe.fileHandleForReading
+        stderrHandle.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty { handle.readabilityHandler = nil } else { stderr.append(data) }
         }
-        defer { stderrPipe.fileHandleForReading.readabilityHandler = nil }
+        defer { stderrHandle.readabilityHandler = nil }
 
-        let timedOut = TimeoutFlag()
-        let watchdog = Task {
-            do { try await Task.sleep(for: timeout) } catch { return }
-            timedOut.set()
-            if process.isRunning { process.terminate() }
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        }
-        defer { watchdog.cancel() }
-
-        let status: Int32 = try await withCheckedThrowingContinuation { continuation in
-            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(throwing: CodexClientError.processLaunchFailed(error.localizedDescription))
+        let status: Int32 = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
+                do {
+                    try process.run()
+                } catch {
+                    continuation.resume(throwing: CodexClientError.processLaunchFailed(error.localizedDescription))
+                    return
+                }
+                if Task.isCancelled { Self.kill(process) }
             }
+        } onCancel: {
+            Self.kill(process)
         }
 
-        if timedOut.value { throw AppServerDaemonError.timedOut }
+        stderrHandle.readabilityHandler = nil
+        Self.drainAvailable(stderrHandle, into: stderr)
         guard status == 0 else { throw AppServerDaemonError.failed(status: status, stderr: stderr.text) }
+    }
+
+    private static func kill(_ process: Process) {
+        guard process.isRunning else { return }
+        process.terminate()
+        let pid = process.processIdentifier
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if process.isRunning { Darwin.kill(pid, SIGKILL) }
+        }
+    }
+
+    private static func drainAvailable(_ handle: FileHandle, into output: BoundedOutput) {
+        let descriptor = handle.fileDescriptor
+        _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        for _ in 0..<8 {
+            let count = read(descriptor, &buffer, buffer.count)
+            if count <= 0 { break }
+            output.append(Data(buffer[0..<count]))
+        }
     }
 }
 
@@ -84,12 +119,4 @@ private final class BoundedOutput: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
-}
-
-private final class TimeoutFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var flag = false
-
-    func set() { lock.lock(); flag = true; lock.unlock() }
-    var value: Bool { lock.lock(); defer { lock.unlock() }; return flag }
 }
