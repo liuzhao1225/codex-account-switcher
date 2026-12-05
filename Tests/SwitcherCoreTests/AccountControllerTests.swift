@@ -394,6 +394,116 @@ struct AccountControllerTests {
         #expect(await fixture.client.consumeCalls == 1)
     }
 
+    @Test func manualResetWorksWithAutoResetOff() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(3600))
+        await fixture.model.start()
+        let account = try #require(fixture.model.accounts.first)
+        #expect(!fixture.model.settings.autoResetEnabled)
+
+        await fixture.model.resetNow(accountID: account.id)
+        await fixture.model.waitForWeeklyUsageRefresh()
+
+        #expect(await fixture.client.consumeCalls == 1)
+        #expect(fixture.model.visibleError == nil)
+        #expect(!fixture.model.isMutating)
+        let events = try await fixture.store.loadResetExpiryLog()
+        #expect(events.contains { $0.event == "reset_attempt" && $0.decision == "manual" && $0.checkpointMinutes == nil })
+        #expect(events.contains { $0.event == "reset_verified" && $0.decision == "manual" })
+        #expect(fixture.model.usageStates[account.id]?.displayedUsage?.resetCreditsRemaining == 0)
+    }
+
+    @Test func manualResetStopsAutoReplay() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(3600))
+        await fixture.client.doNotConfirmConsumption()
+        await fixture.model.start()
+        let account = try #require(fixture.model.accounts.first)
+        await fixture.model.setAutoResetEnabled(true)
+        await fixture.model.waitForWeeklyUsageRefresh()
+
+        await fixture.model.resetNow(accountID: account.id)
+        #expect(await fixture.client.consumeCalls == 1)
+
+        // The credit still reads as available and now sits inside the 10-minute checkpoint.
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(590))
+        await fixture.model.waitForWeeklyUsageRefresh()
+        fixture.model.refreshWeeklyUsage()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        #expect(await fixture.client.consumeCalls == 1)
+
+        // A rebuilt tracker learns about the manual attempt from the persisted log alone.
+        await fixture.model.setAutoResetEnabled(false)
+        await fixture.model.setAutoResetEnabled(true)
+        await fixture.model.waitForWeeklyUsageRefresh()
+        #expect(await fixture.client.consumeCalls == 1)
+    }
+
+    @Test func manualAndAutoResetDoNotDoubleConsume() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        let expiry = Date().addingTimeInterval(3600)
+        await fixture.client.setResetExpiry(expiry)
+        await fixture.model.start()
+        let account = try #require(fixture.model.accounts.first)
+
+        async let manual = fixture.model.consumeCredit(profile: account, creditID: "fixture-credit", expiry: expiry,
+            checkpoint: nil, decision: "manual", usage: nil, proceed: { true })
+        async let auto = fixture.model.consumeCredit(profile: account, creditID: "fixture-credit", expiry: expiry,
+            checkpoint: nil, decision: nil, usage: nil, proceed: { true })
+        _ = try await (manual, auto)
+
+        #expect(await fixture.client.consumeCalls == 1)
+        let events = try await fixture.store.loadResetExpiryLog()
+        #expect(events.filter { $0.event == "reset_attempt" }.count == 1)
+    }
+
+    @Test func resetNowHoldsMutationLock() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(3600))
+        await fixture.client.holdReset()
+        await fixture.model.start()
+        let account = try #require(fixture.model.accounts.first)
+
+        let reset = Task { await fixture.model.resetNow(accountID: account.id) }
+        for _ in 0..<500 where await fixture.client.consumeCalls == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await fixture.client.consumeCalls == 1)
+        #expect(fixture.model.isMutating)
+
+        await fixture.model.switchAccount(to: UUID())
+        await fixture.model.resetNow(accountID: account.id)
+        #expect(fixture.model.visibleError == nil)
+        #expect(await fixture.client.consumeCalls == 1)
+
+        await fixture.client.releaseReset()
+        await reset.value
+        #expect(!fixture.model.isMutating)
+        #expect(await fixture.client.consumeCalls == 1)
+    }
+
+    @Test func resetNowWithoutAvailableCreditReportsError() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.model.start()
+        let account = try #require(fixture.model.accounts.first)
+
+        await fixture.model.resetNow(accountID: account.id)
+
+        #expect(await fixture.client.consumeCalls == 0)
+        #expect(fixture.model.visibleError?.message == fixture.model.text("reset_now_no_credit"))
+        #expect(!fixture.model.isMutating)
+    }
+
     @Test func activeProfileCannotBeRemoved() async throws {
         let fixture = try ControllerFixture()
         defer { fixture.clean() }
@@ -552,12 +662,21 @@ private actor FixtureClient: AccountClient {
     private var resetFails = false
     private var confirmsConsumption = true
     private(set) var consumeCalls = 0
+    private var holdsReset = false
+    private var resetGates: [CheckedContinuation<Void, Never>] = []
+    func holdReset() { holdsReset = true }
+    func releaseReset() {
+        holdsReset = false
+        resetGates.forEach { $0.resume() }
+        resetGates.removeAll()
+    }
     func failReset() { resetFails = true }
     func doNotConfirmConsumption() { confirmsConsumption = false }
     func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome {
         consumeCalls += 1
         #expect(creditID == "fixture-credit")
         #expect(UUID(uuidString: idempotencyKey) != nil)
+        if holdsReset { await withCheckedContinuation { resetGates.append($0) } }
         if resetFails { throw CodexClientError.remoteError(code: 503, message: "fixture reset unavailable") }
         if confirmsConsumption { consumedHomes.insert(profileHome) }
         return .reset

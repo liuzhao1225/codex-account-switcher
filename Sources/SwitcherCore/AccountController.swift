@@ -617,6 +617,32 @@ open class AccountController {
         }
     }
 
+    /// Spends the account's soonest-expiring banked reset credit on demand, independent of the auto-reset setting.
+    public func resetNow(accountID: UUID) async {
+        guard !isMutating, !isAddingAccount, let profile = accounts.first(where: { $0.id == accountID }) else { return }
+        isMutating = true
+        defer { isMutating = false; refreshWeeklyUsage() }
+        do {
+            try await cancelUsageRefresh()
+            try await syncActiveIdentity()
+            let usage = try await codex.readWeeklyUsage(profileHome: await store.profileHome(id: profile.id))
+            let now = Date()
+            guard let credit = (usage.resetCredits ?? [])
+                .filter({ $0.status == "available" && $0.resetType == "codexRateLimits" && ($0.expiresAt ?? .distantFuture) > now })
+                .min(by: { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) })
+            else {
+                visibleError = OperationError(stage: nil, titleKey: "operation_failed", messageKey: "reset_now_no_credit",
+                    message: text("reset_now_no_credit"), underlyingDescription: nil)
+                return
+            }
+            visibleError = nil
+            _ = try await consumeCredit(profile: profile, creditID: credit.id, expiry: credit.expiresAt,
+                checkpoint: nil, decision: "manual", usage: usage, proceed: { true })
+        } catch {
+            reportError(error)
+        }
+    }
+
     private func enqueueSettingsUpdate(
         _ mutate: @escaping @Sendable (inout AppSettings) -> Void,
         afterSave: (@MainActor (AppSettings) async throws -> Void)? = nil
