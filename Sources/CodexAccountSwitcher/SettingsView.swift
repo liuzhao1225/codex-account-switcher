@@ -122,6 +122,25 @@ struct SettingsView: View {
                 .fixedSize()
             }
 
+            rowDivider
+            settingRow("reopen_desktop_after_switch") {
+                settingSwitch("reopen_desktop_after_switch", isOn: Binding(
+                    get: { model.settings.reopensDesktopAfterSwitch },
+                    set: { enabled in Task { await model.setReopensDesktopAfterSwitch(enabled) } }
+                ))
+            }
+
+            rowDivider
+            settingRow("restart_app_server_after_switch") {
+                settingSwitch("restart_app_server_after_switch", isOn: Binding(
+                    get: { model.settings.restartsAppServerDaemonAfterSwitch },
+                    set: { enabled in Task { await model.setRestartsAppServerDaemonAfterSwitch(enabled) } }
+                ))
+            }
+            Text(model.text("restart_app_server_hint"))
+                .foregroundStyle(.secondary)
+                .modifier(SettingsDetail())
+
             sectionLabel("settings_updates")
             settingRow("automatically_check_updates") {
                 settingSwitch("automatically_check_updates", isOn: Binding(

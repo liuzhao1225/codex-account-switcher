@@ -5,6 +5,12 @@ private enum UsageRefreshResult: Sendable {
     case failure(UUID, String)
 }
 
+enum SwitchOutcome: Sendable {
+    case committed
+    case failed
+    case notAttempted
+}
+
 @MainActor
 open class AccountController {
     public var onWillChange: (@MainActor () -> Void)?
@@ -55,11 +61,24 @@ open class AccountController {
         willSet { if newValue != activeIdentityConfirmed { prepareForMutation() } }
         didSet { if activeIdentityConfirmed != oldValue { finishMutation() } }
     }
+    /// Busy Codex processes seen by the last probe; nil when the probe could not tell. Starts at 0 so a
+    /// controller whose probe always answers 0 never emits a change event for it.
+    public private(set) var activeCodexSessions: Int? = 0 {
+        willSet { if newValue != activeCodexSessions { prepareForMutation() } }
+        didSet { if activeCodexSessions != oldValue { finishMutation() } }
+    }
+    /// A committed switch wanted an app-server restart but Codex was busy; retried when idle.
+    public private(set) var pendingAppServerRestart = false {
+        willSet { if newValue != pendingAppServerRestart { prepareForMutation() } }
+        didSet { if pendingAppServerRestart != oldValue { finishMutation() } }
+    }
 
     private let store: AccountStore
     private let codex: any AccountClient
     private let subscriptionClient: (any SubscriptionClient)?
     private let switchService: any SwitchServicing
+    private let appServerRestarter: (@Sendable (URL) async throws -> Void)?
+    private let activityProbe: @Sendable () async -> Int?
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
     private var startTask: Task<Void, Never>?
@@ -82,12 +101,16 @@ open class AccountController {
         store: AccountStore,
         codex: any AccountClient,
         switchService: any SwitchServicing,
-        subscriptionClient: (any SubscriptionClient)? = nil
+        subscriptionClient: (any SubscriptionClient)? = nil,
+        appServerRestarter: (@Sendable (URL) async throws -> Void)? = nil,
+        activityProbe: @escaping @Sendable () async -> Int? = { 0 }
     ) {
         self.store = store
         self.codex = codex
         self.switchService = switchService
         self.subscriptionClient = subscriptionClient
+        self.appServerRestarter = appServerRestarter
+        self.activityProbe = activityProbe
     }
 
     private func prepareForMutation() {
@@ -215,6 +238,7 @@ open class AccountController {
             guard !Task.isCancelled else { self.usageRefreshTask = nil; return }
             await self.cancelLiveSubscriptionRefresh()
             await self.performWeeklyUsageRefresh()
+            await self.completeCodexActivityCheck()
             self.usageRefreshTask = nil
             self.completeRefreshCycle()
         }
@@ -420,39 +444,48 @@ open class AccountController {
     }
 
     public func switchAccount(to id: UUID) async {
-        guard !isMutating, !isAddingAccount else { return }
+        _ = await performSwitch(to: id)
+    }
+
+    func performSwitch(to id: UUID) async -> SwitchOutcome {
+        guard !isMutating, !isAddingAccount else { return .notAttempted }
         isMutating = true
         defer { isMutating = false; refreshWeeklyUsage() }
+        var outcome = SwitchOutcome.failed
         do {
             try await cancelUsageRefresh()
             try await syncActiveIdentity()
-            guard id != activeAccountID else { return }
-            try await switchService.switchAccount(to: id)
+            guard id != activeAccountID else { return .notAttempted }
+            try await switchService.switchAccount(to: id, reopenDesktop: settings.reopensDesktopAfterSwitch)
+            outcome = .committed
             let registry = try await store.loadRegistry()
             withBatchedUpdates {
                 apply(registry)
                 activeIdentityConfirmed = true
             }
+            if let failure = await restartAppServerIfRequested() { visibleError = failure }
             await refreshSubscriptionSnapshots()
         } catch let error as OperationError {
             if error.stage == .reopenDesktop {
+                outcome = .committed
                 do {
                     let registry = try await store.loadRegistry()
                     withBatchedUpdates {
                         apply(registry)
                         activeIdentityConfirmed = true
                     }
+                    visibleError = OperationError(
+                        stage: .reopenDesktop,
+                        titleKey: "switched_reopen_title",
+                        messageKey: "switched_reopen_message",
+                        message: text("switched_reopen_message"),
+                        underlyingDescription: error.underlyingDescription
+                    )
                 } catch {
                     reportError(error)
-                    return
                 }
-                visibleError = OperationError(
-                    stage: .reopenDesktop,
-                    titleKey: "switched_reopen_title",
-                    messageKey: "switched_reopen_message",
-                    message: text("switched_reopen_message"),
-                    underlyingDescription: error.underlyingDescription
-                )
+                // The reopen notice stays; a restart failure on top of it is not shown.
+                _ = await restartAppServerIfRequested()
             } else {
                 withBatchedUpdates {
                     if error.stage == .saveCurrentCredential { activeIdentityConfirmed = false }
@@ -461,6 +494,57 @@ open class AccountController {
             }
         } catch {
             reportError(error)
+            if outcome == .committed, let failure = await restartAppServerIfRequested() { visibleError = failure }
+        }
+        return outcome
+    }
+
+    public func refreshCodexActivity() async {
+        activeCodexSessions = await activityProbe()
+    }
+
+    // A nil probe (unknown) counts as busy: restarting under a live session loses its task.
+    private func restartAppServerIfRequested() async -> OperationError? {
+        guard settings.restartsAppServerDaemonAfterSwitch, appServerRestarter != nil else { return nil }
+        await refreshCodexActivity()
+        guard activeCodexSessions == 0 else {
+            pendingAppServerRestart = true
+            return nil
+        }
+        return await restartAppServer()
+    }
+
+    // Runs at the end of each refresh cycle, which a mutation cancels, so it never overlaps one.
+    func completeCodexActivityCheck() async {
+        guard !Task.isCancelled else { return }
+        await refreshCodexActivity()
+        guard pendingAppServerRestart else { return }
+        guard settings.restartsAppServerDaemonAfterSwitch else {
+            pendingAppServerRestart = false
+            return
+        }
+        guard !Task.isCancelled, !isMutating, !isAddingAccount, activeCodexSessions == 0 else { return }
+        isMutating = true
+        defer { isMutating = false }
+        if let failure = await restartAppServer() { visibleError = failure }
+    }
+
+    // Runs only after a committed switch, so a failure returns a message and never undoes the switch.
+    // With Desktop reopen on, Desktop is already running again when its daemon restarts.
+    private func restartAppServer() async -> OperationError? {
+        pendingAppServerRestart = false
+        guard let appServerRestarter else { return nil }
+        do {
+            try await appServerRestarter(await store.activeCodexHome())
+            return nil
+        } catch {
+            return OperationError(
+                stage: nil,
+                titleKey: "switched_restart_failed_title",
+                messageKey: "switched_restart_failed_message",
+                message: text("switched_restart_failed_message"),
+                underlyingDescription: String(describing: error)
+            )
         }
     }
 
@@ -614,6 +698,15 @@ open class AccountController {
                 try await self.store.appendResetExpiryLog([ResetExpiryEvent(timestamp: Date(), event: "disabled")])
             }
         }
+    }
+
+    public func setReopensDesktopAfterSwitch(_ enabled: Bool) async {
+        await enqueueSettingsUpdate { $0.reopensDesktopAfterSwitch = enabled }
+    }
+
+    public func setRestartsAppServerDaemonAfterSwitch(_ enabled: Bool) async {
+        await enqueueSettingsUpdate { $0.restartsAppServerDaemonAfterSwitch = enabled }
+        if !enabled { pendingAppServerRestart = false }
     }
 
     private func enqueueSettingsUpdate(
