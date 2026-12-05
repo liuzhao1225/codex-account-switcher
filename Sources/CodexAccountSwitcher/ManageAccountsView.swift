@@ -26,6 +26,8 @@ struct ManageAccountsView: View {
                 editNote(account)
             case let .remove(account):
                 removePage(account)
+            case let .resetNow(account):
+                resetNowPage(account)
             }
         }
     }
@@ -38,6 +40,8 @@ struct ManageAccountsView: View {
             model.text("edit_account_note")
         case let .remove(account):
             model.format("remove_title", account.confirmationTitle)
+        case let .resetNow(account):
+            model.format("reset_now_confirm_title", account.confirmationTitle)
         }
     }
 
@@ -45,7 +49,7 @@ struct ManageAccountsView: View {
         switch page {
         case .accounts:
             onBack()
-        case .remove, .editNote:
+        case .remove, .editNote, .resetNow:
             page = .accounts
         }
     }
@@ -200,6 +204,32 @@ struct ManageAccountsView: View {
         .padding(14)
     }
 
+    private func resetNowPage(_ account: AccountProfile) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(model.text("reset_now_confirm_message"))
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 7) {
+                Button(model.text("cancel")) {
+                    page = .accounts
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity)
+
+                Button(model.text("reset_now")) {
+                    page = .accounts
+                    Task { await model.resetNow(accountID: account.id) }
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+                .disabled(model.isMutating || model.isAddingAccount)
+            }
+        }
+        .padding(14)
+    }
+
     private func managedAccountRow(_ account: AccountProfile) -> some View {
         let title = account.preferredTitle
         return HStack(spacing: 9) {
@@ -235,6 +265,18 @@ struct ManageAccountsView: View {
             }
 
             Spacer(minLength: 5)
+
+            Button {
+                page = .resetNow(account)
+            } label: {
+                Image(systemName: "arrow.counterclockwise")
+                    .frame(width: 25, height: 25)
+            }
+            .buttonStyle(.plain)
+            .help(model.text("reset_now"))
+            .accessibilityLabel(model.text("reset_now"))
+            .disabled(model.isMutating || model.isAddingAccount
+                || (model.usageStates[account.id]?.displayedUsage?.resetCreditsRemaining ?? 0) <= 0)
 
             Button {
                 note = account.note ?? ""
@@ -285,6 +327,7 @@ private enum ManageAccountsPage {
     case accounts
     case remove(AccountProfile)
     case editNote(AccountProfile)
+    case resetNow(AccountProfile)
 }
 
 struct PopoverHeader: View {

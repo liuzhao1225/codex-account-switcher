@@ -119,6 +119,10 @@ struct AutoReset {
         if usage.resetCredits != nil { latestUsage[profileID] = usage }
     }
 
+    func isStopped(profileID: UUID, creditID: String) -> Bool {
+        stoppedCredits.contains("\(profileID)/\(creditID)")
+    }
+
     mutating func recordAttempt(_ event: ResetExpiryEvent) {
         guard let key = event.creditKey else { return }
         if event.event == "reset_attempt" {
