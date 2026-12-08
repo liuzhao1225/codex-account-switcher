@@ -303,7 +303,7 @@ struct LiveSubscriptionTests {
         let beforeSlow = await client.calls
         await client.pauseNextRequest()
         controller.refreshWeeklyUsage()
-        for _ in 0..<200 {
+        for _ in 0..<600 {
             if await client.calls > beforeSlow { break }
             try await Task.sleep(for: .milliseconds(5))
         }

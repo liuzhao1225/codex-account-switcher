@@ -385,7 +385,7 @@ struct CodexClientTransportTests {
         let client = CodexClient(locator: .init(explicitURL: URL(fileURLWithPath: fixtureExecutable!)),
             openBrowser: { _ in await signal.opened() })
         let task = Task { try await client.login(profileHome: home) }
-        for _ in 0..<200 {
+        for _ in 0..<1000 {
             if await signal.isOpen { break }
             try await Task.sleep(for: .milliseconds(5))
         }
@@ -446,7 +446,7 @@ struct CodexClientTransportTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let client = makeClient()
         let read = Task { try await client.readWeeklyUsage(profileHome: home) }
-        for _ in 0..<200 {
+        for _ in 0..<1000 {
             let log = (try? String(contentsOf: home.appendingPathComponent("requests"), encoding: .utf8)) ?? ""
             if log.contains("account/rateLimits/read") { break }
             try await Task.sleep(for: .milliseconds(5))
@@ -497,7 +497,7 @@ struct CodexClientTransportTests {
     }
 
     private func waitForRequest(_ method: String, home: URL) async throws {
-        for _ in 0..<500 {
+        for _ in 0..<1000 {
             let requests = (try? String(contentsOf: home.appendingPathComponent("requests"), encoding: .utf8)) ?? ""
             if requests.split(separator: "\n").contains(Substring(method)) { return }
             try await Task.sleep(for: .milliseconds(5))

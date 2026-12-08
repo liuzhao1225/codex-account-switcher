@@ -85,6 +85,33 @@ static wchar_t *child_path(const wchar_t *directory, const wchar_t *name) {
     return child;
 }
 
+static BOOL delete_file_retry(const wchar_t *path) {
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        if (DeleteFileW(path)) return TRUE;
+        if (GetLastError() != ERROR_SHARING_VIOLATION || attempt == 5) return FALSE;
+        Sleep(10 * (DWORD)(attempt + 1));
+    }
+    return FALSE;
+}
+
+static BOOL remove_directory_retry(const wchar_t *path) {
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        if (RemoveDirectoryW(path)) return TRUE;
+        if (GetLastError() != ERROR_SHARING_VIOLATION || attempt == 5) return FALSE;
+        Sleep(10 * (DWORD)(attempt + 1));
+    }
+    return FALSE;
+}
+
+static BOOL move_file_retry(const wchar_t *source, const wchar_t *destination, DWORD flags) {
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        if (MoveFileExW(source, destination, flags)) return TRUE;
+        if (GetLastError() != ERROR_SHARING_VIOLATION || attempt == 5) return FALSE;
+        Sleep(10 * (DWORD)(attempt + 1));
+    }
+    return FALSE;
+}
+
 // Preflight and remove using direct entry attributes without O(depth) GetFullPathNameW per file.
 static DWORD walk_directory(const wchar_t *path, int remove) {
     DWORD attributes = GetFileAttributesW(path);
@@ -117,7 +144,7 @@ static DWORD walk_directory(const wchar_t *path, int remove) {
             } else if (remove) {
                 if ((current & FILE_ATTRIBUTE_READONLY) &&
                     !SetFileAttributesW(child, current & ~FILE_ATTRIBUTE_READONLY)) error = GetLastError();
-                if (!error && !DeleteFileW(child)) error = GetLastError();
+                if (!error && !delete_file_retry(child)) error = GetLastError();
             }
             free(child);
             if (error) break;
@@ -129,7 +156,7 @@ static DWORD walk_directory(const wchar_t *path, int remove) {
         FindClose(search);
         if (error) return error;
     }
-    if (remove && !RemoveDirectoryW(path)) return GetLastError();
+    if (remove && !remove_directory_retry(path)) return GetLastError();
     return ERROR_SUCCESS;
 }
 
@@ -245,7 +272,7 @@ uint32_t switcher_atomic_write(const char *utf8_path, const void *bytes, size_t 
         if (!error && durable && !FlushFileBuffers(file)) error = GetLastError();
     }
     if (file != INVALID_HANDLE_VALUE) { if (!CloseHandle(file) && !error) error = GetLastError(); }
-    if (!error && !MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | (durable ? MOVEFILE_WRITE_THROUGH : 0))) error = GetLastError();
+    if (!error && !move_file_retry(temporary, path, MOVEFILE_REPLACE_EXISTING | (durable ? MOVEFILE_WRITE_THROUGH : 0))) error = GetLastError();
     if (temporary) { if (error) DeleteFileW(temporary); free(temporary); }
     free(path); return error;
 }
