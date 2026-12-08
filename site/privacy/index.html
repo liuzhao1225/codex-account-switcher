@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Privacy | Codex Account Switcher</title>
-    <meta name="description" content="How Codex Account Switcher stores local account profiles, settings, and usage data, what network activity occurs, and how to remove local data safely.">
+    <meta name="description" content="What Codex Account Switcher stores on your computer, what network requests it makes, and how to delete all local data cleanly.">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="author" content="Zhao Liu (liuzhao1225)">
     <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
@@ -22,7 +22,7 @@
     <meta property="og:locale" content="en_US">
     <meta property="og:locale:alternate" content="zh_CN">
     <meta property="og:title" content="Privacy | Codex Account Switcher">
-    <meta property="og:description" content="A plain-language record of local data, network activity, deletion behavior, and safe support reporting.">
+    <meta property="og:description" content="What the app stores locally, what network requests it makes, and how to remove local data.">
     <meta property="og:url" content="https://liuzhao1225.github.io/codex-account-switcher/privacy/">
     <meta property="og:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
     <meta name="twitter:card" content="summary_large_image">
@@ -41,11 +41,11 @@
           {
             "@type": "WebPage",
             "@id": "https://liuzhao1225.github.io/codex-account-switcher/privacy/#webpage",
-            "name": "Privacy for Codex Account Switcher",
-            "description": "How Codex Account Switcher stores local profiles, settings, and usage data, what network activity occurs, and how users remove local data.",
+            "name": "Privacy | Codex Account Switcher",
+            "description": "What Codex Account Switcher stores on your computer, what network requests it makes, and how to delete local data.",
             "url": "https://liuzhao1225.github.io/codex-account-switcher/privacy/",
             "datePublished": "2026-08-28",
-            "dateModified": "2026-11-02",
+            "dateModified": "2026-12-08",
             "inLanguage": "en",
             "isPartOf": {"@id": "https://liuzhao1225.github.io/codex-account-switcher/#website"},
             "about": {"@id": "https://liuzhao1225.github.io/codex-account-switcher/#software"},
@@ -90,10 +90,10 @@
         <header class="article-hero">
           <div class="article-shell">
             <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="../">Codex Account Switcher</a><span>/</span><span>Privacy</span></nav>
-            <p class="eyebrow">Plain-language privacy record</p>
-            <h1>Privacy for Codex Account Switcher</h1>
-            <p class="article-lede"><strong>Codex Account Switcher keeps its account registry, saved credentials, settings, and usage cache on your computer.</strong> The project operates no account proxy, traffic router, analytics service, or cloud profile backend.</p>
-            <p class="article-meta">Updated December 8, 2026 · Maintained by <a href="../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · Applies to v0.2.4</p>
+            <p class="eyebrow">Privacy &amp; local data</p>
+            <h1>Privacy</h1>
+            <p class="article-lede">Your account list, saved credentials, settings, and usage cache stay on your computer. There is no proxy, no traffic relay, no analytics, and no cloud sync backend.</p>
+            <p class="article-meta">Updated December 8, 2026 · Applies to v0.2.4</p>
           </div>
         </header>
 
@@ -101,60 +101,60 @@
           <div class="article-shell article-layout">
             <div class="article-main">
               <section id="summary">
-                <h2>What is the privacy model?</h2>
-                <p>The app uses local files with user-only permissions. It does not upload saved profiles to a developer-operated server. Browser login, identity checks, and usage refreshes use OpenAI's Codex login or app-server workflow and remain subject to OpenAI's services and policies.</p>
+                <h2>The short version</h2>
+                <p>Everything the app saves lives in user-only local files on your machine—nothing is uploaded to a developer server. Browser sign-ins, identity checks, and usage refreshes use OpenAI's own Codex login and app-server flows under OpenAI's policies.</p>
               </section>
 
               <section id="stored-data">
-                <h2>What data is stored on the computer?</h2>
+                <h2>What is saved on disk</h2>
                 <div class="fact-table-wrap">
                   <table class="fact-table">
-                    <thead><tr><th scope="col">Local file</th><th scope="col">What it contains</th><th scope="col">Why it exists</th></tr></thead>
+                    <thead><tr><th scope="col">Local file</th><th scope="col">Contents</th><th scope="col">Purpose</th></tr></thead>
                     <tbody>
-                      <tr><th scope="row"><code>accounts.json</code></th><td>Profile ID, display name, optional email and account ID, timestamps, and active profile ID</td><td>Show and identify saved accounts</td></tr>
-                      <tr><th scope="row"><code>accounts/&lt;profile-id&gt;/auth.json</code></th><td>A reusable Codex credential snapshot for that authorized account</td><td>Activate the account selected by the user</td></tr>
-                      <tr><th scope="row"><code>settings.json</code></th><td>Language and display preferences</td><td>Keep the chosen app settings</td></tr>
-                      <tr><th scope="row"><code>usage-cache.json</code></th><td>Profile ID, last successful weekly usage, optional 5-hour usage, reset times, and fetch time</td><td>Keep useful usage context visible while refreshing</td></tr>
-                      <tr><th scope="row"><code>subscription-cache.json</code></th><td>Profile ID, account ID, plan type, subscription validity date, renewal/delinquency flags, and fetch time</td><td>Cache the latest subscription status without storing tokens outside <code>auth.json</code></td></tr>
-                      <tr><th scope="row"><code>auto-reset.jsonl</code></th><td>When enabled: account display names and profile IDs, banked reset IDs and expiries, checkpoint times, idempotency keys, outcomes and errors; no credentials</td><td>Bounded local log of automatic reset checkpoints, service outcomes and usage readback</td></tr>
+                      <tr><th scope="row"><code>accounts.json</code></th><td>Profile ID, display name, optional email and account ID, timestamps, and active profile ID</td><td>List and identify saved accounts</td></tr>
+                      <tr><th scope="row"><code>accounts/&lt;profile-id&gt;/auth.json</code></th><td>Reusable Codex credential snapshot for that account</td><td>Activate the account you pick</td></tr>
+                      <tr><th scope="row"><code>settings.json</code></th><td>Language and display preferences</td><td>Remember your app settings</td></tr>
+                      <tr><th scope="row"><code>usage-cache.json</code></th><td>Profile ID, last successful weekly usage, optional 5-hour usage, reset times, and fetch time</td><td>Keep usage visible while refreshing</td></tr>
+                      <tr><th scope="row"><code>subscription-cache.json</code></th><td>Profile ID, account ID, plan type, renewal date, renewal/delinquency flags, and fetch time</td><td>Cache subscription info without duplicating tokens</td></tr>
+                      <tr><th scope="row"><code>auto-reset.jsonl</code></th><td>When enabled: display names, profile IDs, reset IDs and expiries, check times, request IDs, outcomes, and errors (no credentials)</td><td>Bounded local log for automatic reset checks and usage readbacks</td></tr>
                     </tbody>
                   </table>
                 </div>
-                <p>On macOS, these files live under <code>~/Library/Application Support/Codex Account Switcher/</code>; profile directories use mode <code>0700</code> and credential and registry files use mode <code>0600</code>. On Windows, they live under <code>%LOCALAPPDATA%\Codex Account Switcher\</code> with current-user ACLs. The active credential remains in <code>CODEX_HOME</code>, normally <code>~/.codex/auth.json</code> on macOS or <code>%USERPROFILE%\.codex\auth.json</code> on Windows.</p>
+                <p>On macOS, these live in <code>~/Library/Application Support/Codex Account Switcher/</code> (mode <code>0700</code> for directories, <code>0600</code> for credential and registry files). On Windows, they live in <code>%LOCALAPPDATA%\Codex Account Switcher\</code> with current-user ACLs. The active credential stays in <code>CODEX_HOME</code>—by default <code>~/.codex/auth.json</code> on macOS or <code>%USERPROFILE%\.codex\auth.json</code> on Windows.</p>
               </section>
 
               <section id="network">
-                <h2>What network activity occurs?</h2>
-                <p>Codex Account Switcher has no developer-operated API or profile-sync service. Adding an account starts the standard Codex browser login flow. Identity verification, reset consumption, and usage refreshes launch Codex app-server for the relevant local profile, and subscription refreshes query ChatGPT's subscription endpoint directly using that profile's saved login token. The switcher does not insert itself as a proxy between Codex and OpenAI.</p>
-                <p>macOS uses Sparkle to check the signed update feed hourly and install updates when requested. Windows checks GitHub Releases hourly when enabled and opens the unified download page for manual EXE replacement. These HTTPS requests expose ordinary network request metadata to GitHub and its download providers. Update requests do not include saved account credentials; Sparkle system profiling is disabled. Automatic checks can be disabled in Settings.</p>
-                <p>This website is a static GitHub Pages site with no project-added analytics script, advertising tracker, account system, or contact form. GitHub may process normal hosting request data under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</p>
+                <h2>Network requests</h2>
+                <p>The app has no developer-run API or cloud sync. Adding an account runs the standard Codex browser sign-in; identity checks, reset consumption, and usage refreshes run Codex app-server locally for that profile; subscription renewal dates are fetched directly from ChatGPT's subscription endpoint using that profile's saved token. Nothing routes through a third-party proxy.</p>
+                <p><strong>Updates:</strong> macOS uses Sparkle to check a signed update feed hourly and installs updates only when you ask (Sparkle system profiling is off). Windows checks the signed <code>windows-update.json</code> feed when enabled, verifies the download in-app, and swaps and restarts the portable EXE automatically (falling back to the release page only in read-only folders). Update checks send only standard HTTPS requests to GitHub—never account credentials—and can be disabled in Settings.</p>
+                <p><strong>This website:</strong> A static GitHub Pages site with no analytics scripts, ad trackers, or forms. GitHub processes standard hosting logs under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</p>
               </section>
 
               <section id="deletion">
-                <h2>How can local data be removed?</h2>
+                <h2>Removing local data</h2>
                 <ul>
-                  <li>Remove an inactive account in Manage Accounts to delete its switcher profile, metadata entry, and cached usage entry.</li>
-                  <li>Quit and uninstall the app, then remove its data directory: <code>~/Library/Application Support/Codex Account Switcher/</code> on macOS or <code>%LOCALAPPDATA%\Codex Account Switcher\</code> on Windows. Windows also keeps extracted bundled runtimes under <code>%LOCALAPPDATA%\Codex Account Switcher Runtime\</code>, which can be removed after quitting.</li>
-                  <li>Manage the active <code>CODEX_HOME</code> credential and server-side sessions through Codex and your OpenAI account. Removing switcher data alone does not revoke every OpenAI session.</li>
+                  <li>Remove any inactive account inside Manage Accounts to delete its saved credential, metadata entry, and cached usage.</li>
+                  <li>To wipe everything, quit and remove the app, then delete <code>~/Library/Application Support/Codex Account Switcher/</code> (macOS) or <code>%LOCALAPPDATA%\Codex Account Switcher\</code> (Windows). On Windows, you can also delete extracted bundled runtimes at <code>%LOCALAPPDATA%\Codex Account Switcher Runtime\</code> after quitting.</li>
+                  <li>Manage your active <code>CODEX_HOME</code> login and server-side sessions directly in Codex and your OpenAI account settings—deleting local switcher files does not revoke active OpenAI sessions.</li>
                 </ul>
               </section>
 
               <section id="support-safety">
-                <h2>What should never be posted in a support request?</h2>
-                <p>Keep real <code>auth.json</code> files, access tokens, account names, email addresses, API credentials, private screenshots, and private project details out of GitHub Issues, Discussions, commits, and test fixtures. A useful bug report can include the app version, operating system version, the visible error stage, and sanitized reproduction steps.</p>
+                <h2>Keep secrets out of bug reports</h2>
+                <p>Never paste real <code>auth.json</code> files, access tokens, email addresses, API keys, or private screenshots into GitHub Issues, Discussions, or logs. App version, OS version, the visible error stage, and sanitized steps to reproduce are all we need.</p>
               </section>
 
               <section id="sources">
-                <h2>How can these claims be verified?</h2>
+                <h2>Verify in the source</h2>
                 <ul class="source-list">
-                  <li><strong><a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/docs/system-design.md">System design</a></strong><span>Local file layout, permissions, app-server use, switch sequence, and deletion behavior.</span></li>
-                  <li><strong><a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/AccountStore.swift">AccountStore.swift</a></strong><span>Implementation of profile, registry, settings, usage cache, and credential storage.</span></li>
-                  <li><strong><a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">OpenAI Codex authentication storage</a></strong><span>Upstream behavior for file-backed <code>auth.json</code> beneath <code>CODEX_HOME</code>.</span></li>
+                  <li><strong><a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/docs/system-design.md">docs/system-design.md</a></strong><span>Local file layout, permissions, switching steps, and deletion behavior.</span></li>
+                  <li><strong><a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/AccountStore.swift">AccountStore.swift</a></strong><span>Profile, registry, settings, usage cache, and credential storage code.</span></li>
+                  <li><strong><a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">OpenAI Codex storage.rs</a></strong><span>Upstream <code>CODEX_HOME</code> and <code>auth.json</code> implementation.</span></li>
                 </ul>
               </section>
             </div>
 
-            <aside class="article-aside" aria-label="On this page"><strong>On this page</strong><nav><a href="#summary">Summary</a><a href="#stored-data">Local data</a><a href="#network">Network activity</a><a href="#deletion">Delete data</a><a href="#support-safety">Safe reporting</a><a href="#sources">Sources</a></nav></aside>
+            <aside class="article-aside" aria-label="On this page"><strong>On this page</strong><nav><a href="#summary">Short version</a><a href="#stored-data">Saved files</a><a href="#network">Network requests</a><a href="#deletion">Removing data</a><a href="#support-safety">Bug reports</a><a href="#sources">Source links</a></nav></aside>
           </div>
         </div>
       </article>

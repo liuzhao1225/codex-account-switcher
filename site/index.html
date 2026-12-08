@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Codex Account Switcher for macOS and Windows</title>
-    <meta name="description" content="Free, open-source Codex account switcher for macOS and Windows. Add accounts once, check usage, and confirm each switch. Download both from one release.">
+    <meta name="description" content="Free, open-source macOS and Windows app for switching Codex accounts. Sign in once through your browser, check usage, and confirm every switch locally.">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="google-site-verification" content="e68dcucbS3A-bP9dQZ8w8vst9n-SrIzpB1pU5_zDFDg">
     <meta name="author" content="Zhao Liu (liuzhao1225)">
@@ -26,17 +26,17 @@
     <meta property="og:locale" content="en_US">
     <meta property="og:locale:alternate" content="zh_CN">
     <meta property="og:title" content="Codex Account Switcher for macOS and Windows">
-    <meta property="og:description" content="Free, open-source Codex account switcher for macOS and Windows. Add accounts once, check usage, and confirm each switch. Download both from one release.">
+    <meta property="og:description" content="Free, open-source macOS and Windows app for switching Codex accounts. Sign in once through your browser, check usage, and confirm every switch locally.">
     <meta property="og:url" content="https://liuzhao1225.github.io/codex-account-switcher/">
     <meta property="og:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
     <meta property="og:image:width" content="1774">
     <meta property="og:image:height" content="887">
-    <meta property="og:image:alt" content="Codex Account Switcher showing three accounts in a simple Mac menu-bar app">
+    <meta property="og:image:alt" content="Codex Account Switcher showing three accounts and weekly usage in the Mac menu bar">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Codex Account Switcher for macOS and Windows">
-    <meta name="twitter:description" content="Free, open-source Codex account switcher for macOS and Windows. Add accounts once, check usage, and confirm each switch. Download both from one release.">
+    <meta name="twitter:description" content="Free, open-source macOS and Windows app for switching Codex accounts. Sign in once through your browser, check usage, and confirm every switch locally.">
     <meta name="twitter:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
-    <meta name="twitter:image:alt" content="Codex Account Switcher showing three accounts in a simple Mac menu-bar app">
+    <meta name="twitter:image:alt" content="Codex Account Switcher showing three accounts and weekly usage in the Mac menu bar">
 
     <link rel="dns-prefetch" href="https://github.com">
     <script>try{var t=localStorage.getItem("site-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
@@ -51,7 +51,7 @@
             "@id": "https://liuzhao1225.github.io/codex-account-switcher/#webpage",
             "url": "https://liuzhao1225.github.io/codex-account-switcher/",
             "name": "Codex Account Switcher for macOS and Windows",
-            "description": "Free, open-source Codex account switcher for macOS and Windows. Add accounts once, check usage, and confirm each switch. Download both from one release.",
+            "description": "Free, open-source macOS and Windows app for switching Codex accounts. Sign in once through your browser, check usage, and confirm every switch locally.",
             "inLanguage": "en",
             "dateModified": "2026-12-08",
             "isPartOf": {
@@ -107,13 +107,13 @@
               "availability": "https://schema.org/InStock"
             },
             "featureList": [
-              "Install the notarized macOS DMG or run the portable Windows EXE",
+              "Notarized macOS DMG and portable single-file Windows EXE",
               "Add accounts through browser sign-in without Terminal commands",
-              "Choose personal, work, or client accounts in the app",
-              "Complete the confirmed Codex Desktop handoff automatically",
-              "Optionally show the exact 300-minute usage window reported by the service",
-              "Restore the original saved credential after a verification or registry commit failure",
-              "Keep saved account data on the computer"
+              "Manage personal, work, and client accounts in one native menu",
+              "Automatic Codex Desktop close, credential swap, verification, and reopen after confirmation",
+              "Weekly usage tracking plus optional exact 300-minute window when reported by the service",
+              "Automatic rollback to the previous credential if verification or commit fails",
+              "Local user-only credential storage with no proxy or cloud sync"
             ]
           },
           {
@@ -139,18 +139,18 @@
             "mainEntity": [
               {
                 "@type": "Question",
-                "name": "Is liuzhao1225's Codex Account Switcher open source and available to download?",
+                "name": "Is Codex Account Switcher open source, and where do I download it?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. The MIT-licensed source and ready-to-use desktop applications are public. liuzhao1225/codex-account-switcher contains the shared Swift core, macOS SwiftUI and Windows WPF interfaces; GitHub Releases provides the macOS DMG, Windows EXE and SHA-256 checksums. See the source, downloads and feature evidence."
+                  "text": "Yes. The full MIT-licensed source (shared Swift core, macOS SwiftUI app, and Windows WPF app) is on GitHub at liuzhao1225/codex-account-switcher. Prebuilt macOS DMGs, Windows EXEs, and SHA-256 checksums are published on GitHub Releases."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Does Codex Account Switcher monitor usage limits?",
+                "name": "Can it show remaining usage for each account?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. The app periodically refreshes weekly usage and reset times. Enable the optional 5-hour row in Settings; it appears only when the service provides an exact 300-minute window. Every account switch remains user-selected and confirmed. See the features and source."
+                  "text": "Yes. It refreshes weekly usage and reset times automatically. You can also turn on the 5-hour usage row in Settings, which appears whenever the service reports an exact 300-minute window. Switching still waits for your confirmation."
                 }
               },
               {
@@ -158,31 +158,31 @@
                 "name": "Do I need Terminal or coding knowledge?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. Install the app, add each account through a normal browser sign-in, then choose in the app. There are no Terminal commands or config files to edit."
+                  "text": "No. Install the app, sign in to each account through your browser, and pick from the list whenever you want to switch. No terminal commands or config files required."
                 }
               },
               {
                 "@type": "Question",
-                "name": "How do I switch accounts?",
+                "name": "What happens when I switch accounts?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Add each authorized account once. Select the account in the app and confirm. The app closes Codex Desktop, completes the handoff, checks the selected account, and reopens Desktop."
+                  "text": "Pick an account and confirm. The app closes Codex Desktop, swaps the active credentials, verifies the target account, and reopens Desktop. If anything fails along the way, it restores the previous login."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Does it switch accounts automatically?",
+                "name": "Does it switch accounts automatically in the background?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "You choose and confirm every account. The app then completes the Codex Desktop handoff automatically. It does not rotate accounts in the background or switch based on usage thresholds."
+                  "text": "No. You always pick and confirm the target account. The app automates the Codex Desktop handoff after confirmation, and never rotates accounts silently or based on quota thresholds."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Does my account data leave my computer?",
+                "name": "Do my credentials leave this computer?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Saved account data stays in user-only local folders on your computer. The app does not run a proxy, route Codex traffic, or sync profiles through its own cloud service."
+                  "text": "No. Saved credentials stay in a user-only local folder on your machine. There is no proxy, no traffic relay, and no cloud account sync."
                 }
               },
               {
@@ -190,23 +190,23 @@
                 "name": "What happens to my local Codex history when I switch?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The switcher keeps shared local Codex history and configuration in place, replaces the active credentials, and reopens Desktop. Online account data remains separate. Read about local history and running processes."
+                  "text": "Shared local Codex history and settings stay in place. The switcher replaces only the active authentication and reopens Desktop; online account data stays separate."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Does switching change an already running Codex CLI session?",
+                "name": "Does switching affect an already running Codex CLI session?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Existing CLI processes keep the identity and state they already loaded. Start a new Codex CLI process to use the selected account. See the Desktop and CLI behavior."
+                  "text": "No. Running CLI processes keep the identity they started with. Launch a new Codex CLI process to pick up the newly selected account."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Which systems are supported?",
+                "name": "Which operating systems are supported?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The app supports macOS 14+ on Apple Silicon and Windows 10/11 x64. The macOS DMG is signed and Apple-notarized; the portable Windows EXE is currently unsigned. Both are in the same latest Release."
+                  "text": "macOS 14+ on Apple Silicon and Windows 10/11 x64. The macOS DMG is signed and Apple-notarized; the portable Windows EXE is currently unsigned. Both ship in the same GitHub Release."
                 }
               },
               {
@@ -214,31 +214,31 @@
                 "name": "Is this an official OpenAI product?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. Codex Account Switcher is independent MIT-licensed open-source software for macOS and Windows."
+                  "text": "No. Codex Account Switcher is an independent MIT-licensed open-source desktop app with no affiliation with OpenAI."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Who created Codex Account Switcher?",
+                "name": "Who builds Codex Account Switcher?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Codex Account Switcher was created and is maintained by Zhao Liu, whose GitHub username is liuzhao1225. The official source repository is liuzhao1225/codex-account-switcher."
+                  "text": "It is created and maintained by Zhao Liu (liuzhao1225) at github.com/liuzhao1225/codex-account-switcher."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Are Codex Switcher and Codex Account Switcher the same project?",
+                "name": "Are Codex Switcher and Codex Account Switcher the same app?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "On this website, Codex Switcher is a short name for Codex Account Switcher, the open-source macOS and Windows app maintained by liuzhao1225."
+                  "text": "Yes. Codex Switcher is just shorthand for Codex Account Switcher, the macOS and Windows desktop app maintained by liuzhao1225."
                 }
               },
               {
                 "@type": "Question",
-                "name": "How do I distinguish this project from similarly named npm packages?",
+                "name": "Is this related to npm packages with similar names?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Use the full repository name liuzhao1225/codex-account-switcher and creator Zhao Liu (liuzhao1225). This project provides a macOS DMG and a Windows EXE. Similarly named npm CLI packages have their own maintainers and implementations; package security reports apply to the package and version identified in each report. See the official project facts."
+                  "text": "No. Check for the repository liuzhao1225/codex-account-switcher by Zhao Liu (liuzhao1225). This project only ships a macOS DMG and a Windows EXE and does not publish to npm. Similarly named npm CLI packages are separate projects maintained by other authors."
                 }
               }
             ]
@@ -280,16 +280,16 @@
       <section class="hero" id="top">
         <div class="hero-shell">
           <div class="hero-copy">
-            <p class="eyebrow hero-enter" data-copy="heroEyebrow">For macOS and Windows</p>
+            <p class="eyebrow hero-enter" data-copy="heroEyebrow">macOS &amp; Windows</p>
             <h1 class="hero-title hero-enter">
               <span data-copy="heroLineOne">Switch Codex</span>
-              <span>accounts.</span>
-              <span class="accent-line" data-copy="heroLineTwo">Skip the setup.</span>
+              <span>accounts</span>
+              <span class="accent-line" data-copy="heroLineTwo">in one place.</span>
             </h1>
-            <p class="hero-summary hero-enter">Add accounts once. Use the macOS menu bar or the Windows window and tray. No Terminal commands or config-file editing.</p>
+            <p class="hero-summary hero-enter">Sign in to each account once, then check usage and switch from the macOS menu bar or Windows tray. No terminal commands, no config files.</p>
             <div class="hero-actions hero-enter" data-platform-actions>
-              <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg" data-copy="downloadMac">Download free for Mac</a>
-              <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download free for Windows</a>
+              <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg" data-copy="downloadMac">Download for Mac</a>
+              <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download for Windows</a>
               <a class="button button-secondary" href="guides/switch-multiple-codex-accounts/">Read the guide</a>
             </div>
             <p class="hero-os-note">
@@ -311,7 +311,7 @@
 
           <div class="hero-visual">
             <div class="hero-image-frame">
-              <img src="assets/account-switcher-usage.webp" width="624" height="500" alt="Codex Account Switcher showing three fictional accounts and weekly usage" fetchpriority="high">
+              <img src="assets/account-switcher-usage.webp" width="624" height="500" alt="Codex Account Switcher showing three sample accounts and weekly usage" fetchpriority="high">
             </div>
           </div>
         </div>
@@ -320,20 +320,20 @@
       <section class="capability-rail" aria-label="Product highlights">
         <div class="rail-shell">
           <div class="rail-item">
-            <span>Install</span>
+            <span>Platforms</span>
             <strong>macOS DMG · Windows EXE</strong>
           </div>
           <div class="rail-item">
             <span>Setup</span>
-            <strong>No Terminal or config files</strong>
+            <strong>Browser sign-in, no CLI</strong>
           </div>
           <div class="rail-item">
-            <span>Switch</span>
-            <strong>Choose and confirm</strong>
+            <span>Switching</span>
+            <strong>Pick and confirm</strong>
           </div>
           <div class="rail-item">
-            <span data-copy="railInterfaceLabel">Privacy</span>
-            <strong data-copy="railInterfaceValue">Accounts stay on this computer</strong>
+            <span data-copy="railInterfaceLabel">Storage</span>
+            <strong data-copy="railInterfaceValue">Local to this computer</strong>
           </div>
         </div>
       </section>
@@ -341,19 +341,19 @@
       <section class="entity-section section-space" id="project-facts">
         <div class="entity-shell section-shell">
           <div class="entity-copy">
-            <p class="eyebrow">One app, two platforms</p>
-            <h2>Your accounts, ready on either platform.</h2>
-            <p><strong>Codex Account Switcher</strong> keeps your authorized personal, work, and client Codex accounts ready in the app. Choose an account, confirm the change, and the app handles closing, switching, checking, and reopening Codex Desktop.</p>
-            <p>OpenAI's own account switcher currently applies to ChatGPT on the web and <a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">is not supported in Codex desktop</a>. This independent project provides a local macOS and Windows workflow for that specific gap.</p>
-            <a class="inline-link" href="about/">Read the verified project facts and sources →</a>
+            <p class="eyebrow">Native on both platforms</p>
+            <h2>Account switching for Codex Desktop</h2>
+            <p>OpenAI's built-in account switcher works on ChatGPT web, <a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">but isn't supported in Codex Desktop yet</a>.</p>
+            <p><strong>Codex Account Switcher</strong> keeps your personal, work, and client Codex accounts in one native app. Pick an account, confirm, and it closes Codex Desktop, swaps and verifies the credentials, and reopens Desktop.</p>
+            <a class="inline-link" href="about/">Project details and source →</a>
           </div>
           <dl class="entity-facts">
-            <div><dt>Official name</dt><dd>Codex Account Switcher</dd></div>
-            <div><dt>Also called</dt><dd>Codex Switcher · Codex profile switcher</dd></div>
-            <div><dt>Creator</dt><dd>Zhao Liu · liuzhao1225</dd></div>
-            <div><dt>Platform</dt><dd>macOS 14+ · Apple Silicon<br>Windows 10/11 · x64</dd></div>
+            <div><dt>Name</dt><dd>Codex Account Switcher</dd></div>
+            <div><dt>Short name</dt><dd>Codex Switcher · Codex profile switcher</dd></div>
+            <div><dt>Author</dt><dd>Zhao Liu · liuzhao1225</dd></div>
+            <div><dt>Platforms</dt><dd>macOS 14+ · Apple Silicon<br>Windows 10/11 · x64</dd></div>
             <div><dt>Repository</dt><dd><a href="https://github.com/liuzhao1225/codex-account-switcher">liuzhao1225/codex-account-switcher</a></dd></div>
-            <div><dt>License</dt><dd>MIT · free and open source</dd></div>
+            <div><dt>License</dt><dd>MIT · open source</dd></div>
           </dl>
         </div>
       </section>
@@ -361,25 +361,25 @@
       <section class="audience-section section-space" id="use-cases">
         <div class="audience-shell section-shell">
           <div class="audience-intro">
-            <h2>Personal. Work. Client.<br>Ready when you are.</h2>
-            <p>For people who use Codex Desktop across more than one part of life.</p>
+            <h2>Personal, work, and client<br>accounts kept separate</h2>
+            <p>Built for people juggling more than one Codex login who would rather not sign out and back in all day.</p>
           </div>
 
           <div class="audience-list">
             <article class="audience-item audience-item-primary">
-              <p class="audience-label">Everyday desktop use</p>
-              <h3>No command line to learn.</h3>
-              <p>Install the app for your platform, sign in through your browser, and manage your accounts in one place.</p>
+              <p class="audience-label">Everyday use</p>
+              <h3>Skip the terminal</h3>
+              <p>Install the app, sign in once through your browser, and switch from a normal desktop UI.</p>
             </article>
             <article class="audience-item">
-              <p class="audience-label">Personal and work</p>
-              <h3>See the active account before you begin.</h3>
-              <p>Keep both accounts available and choose the right identity before opening Codex Desktop.</p>
+              <p class="audience-label">Personal &amp; work</p>
+              <h3>Know which account is active</h3>
+              <p>See the active login and remaining quota at a glance before starting a session.</p>
             </article>
             <article class="audience-item">
-              <p class="audience-label">Freelance and client work</p>
-              <h3>Keep each authorized login clearly labeled.</h3>
-              <p>Select the right client account yourself, with no silent background rotation.</p>
+              <p class="audience-label">Client work</p>
+              <h3>Clear labels, manual control</h3>
+              <p>Name each account whatever makes sense to you. Nothing rotates behind your back.</p>
             </article>
           </div>
         </div>
@@ -388,12 +388,12 @@
       <section class="product-stage section-space" id="features">
         <div class="section-shell">
           <div class="section-heading">
-            <h2>A closer look at the macOS menu bar.</h2>
-            <p>See the active account and weekly usage, or enable the exact 300-minute (5-hour) service window in Settings. The optional row stays off by default.</p>
+            <h2>Accounts and quota at a glance</h2>
+            <p>See the active account and weekly usage by default. You can also turn on the 5-hour row in Settings whenever the service reports an exact 300-minute window.</p>
           </div>
 
           <figure class="product-canvas">
-            <img src="assets/product-hero.webp" data-src-en="assets/product-hero.webp" data-src-zh="assets/product-hero.zh-CN.webp" data-alt-en="A full product view with three fictional account names and macOS menu-bar controls" data-alt-zh="包含三个虚构账号和 macOS 菜单栏操作的完整产品界面" width="1774" height="887" loading="lazy" decoding="async" alt="A full product view with three fictional account names and macOS menu-bar controls">
+            <img src="assets/product-hero.webp" data-src-en="assets/product-hero.webp" data-src-zh="assets/product-hero.zh-CN.webp" data-alt-en="Full macOS menu-bar view of Codex Account Switcher with three sample accounts" data-alt-zh="Codex Account Switcher 的 macOS 菜单栏完整界面，展示三个示例账号" width="1774" height="887" loading="lazy" decoding="async" alt="Full macOS menu-bar view of Codex Account Switcher with three sample accounts">
             <figcaption><a href="assets/product-hero.webp">View full-size image</a></figcaption>
           </figure>
         </div>
@@ -402,34 +402,34 @@
       <section class="feature-section section-space">
         <div class="section-shell">
           <div class="section-heading narrow">
-            <h2>Simple enough to use without a guide.</h2>
-            <p>The account flow stays visible from the first account sign-in through the completed Codex Desktop handoff.</p>
+            <h2>Focused on one job</h2>
+            <p>A small, quiet utility that stays out of the way until you need another account.</p>
           </div>
 
           <div class="feature-layout">
             <figure class="feature-visual">
-              <img src="assets/account-switcher-usage.webp" width="624" height="500" loading="lazy" decoding="async" alt="Front-facing account menu comparing weekly usage for three fictional Codex profiles">
+              <img src="assets/account-switcher-usage.webp" width="624" height="500" loading="lazy" decoding="async" alt="Menu-bar account list comparing weekly usage across three sample Codex accounts">
             </figure>
 
             <div class="feature-list">
               <article class="feature-item">
-                <h3 data-copy="featureKnowTitle">Add accounts in your browser.</h3>
-                <p data-copy="featureKnowBody">Use the familiar sign-in flow once for each account. No tokens or files to copy.</p>
+                <h3 data-copy="featureKnowTitle">Add via browser sign-in</h3>
+                <p data-copy="featureKnowBody">Sign in normally in your browser once per account—no copying tokens or editing auth files.</p>
               </article>
 
               <article class="feature-item">
-                <h3 data-copy="featureLocalTitle">Choose the account yourself.</h3>
-                <p data-copy="featureLocalBody">Personal, work, and client accounts remain clearly labeled in one menu.</p>
+                <h3 data-copy="featureLocalTitle">Check quota before switching</h3>
+                <p data-copy="featureLocalBody">Refreshes weekly usage, reset times, and plan info so you know what's left before you switch.</p>
               </article>
 
               <article class="feature-item">
-                <h3 data-copy="featureLoginTitle">Let the app handle the handoff.</h3>
-                <p data-copy="featureLoginBody">After confirmation, it closes Codex Desktop, switches, verifies, and reopens it.</p>
+                <h3 data-copy="featureLoginTitle">Verified handoff with rollback</h3>
+                <p data-copy="featureLoginBody">Closes Codex Desktop, swaps credentials, verifies the target, and reopens it. If anything fails, it restores the previous login.</p>
               </article>
 
               <article class="feature-item">
-                <h3 data-copy="featureLanguageTitle">Keep account data on this computer.</h3>
-                <p data-copy="featureLanguageBody">The app uses local storage and runs without its own proxy or cloud account service.</p>
+                <h3 data-copy="featureLanguageTitle">Local only, no proxy</h3>
+                <p data-copy="featureLanguageBody">Credentials stay in your user folder on this machine. No custom relay server, no cloud sync.</p>
               </article>
             </div>
           </div>
@@ -439,43 +439,43 @@
       <section class="workflow-section section-space" id="workflow" data-platform-tabs>
         <div class="section-shell">
           <div class="workflow-intro">
-            <h2 data-copy="workflowTitle">Download. Add. Choose.</h2>
-            <p data-copy="workflowBody">That is the complete everyday workflow. Pick your platform for the exact first-run steps.</p>
+            <h2 data-copy="workflowTitle">Up and running in three steps</h2>
+            <p data-copy="workflowBody">Pick your platform to see the exact first-run flow.</p>
             <div class="platform-tabs" role="tablist" aria-label="Select platform setup steps">
               <button class="platform-tab" type="button" role="tab" id="tab-mac" aria-controls="panel-mac" aria-selected="true" data-platform="mac">macOS</button>
               <button class="platform-tab" type="button" role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="false" tabindex="-1" data-platform="windows">Windows</button>
             </div>
-            <a class="inline-link" href="guides/switch-multiple-codex-accounts/#troubleshooting">Stuck? Jump to troubleshooting →</a>
+            <a class="inline-link" href="guides/switch-multiple-codex-accounts/#troubleshooting">Hit a snag? Jump to troubleshooting →</a>
           </div>
 
           <div class="sequence-panels">
             <ol class="sequence-list sequence-panel" id="panel-mac" role="tabpanel" aria-labelledby="tab-mac" data-platform="mac">
               <li>
                 <h3 data-copy="saveTitle">Open the notarized DMG</h3>
-                <p data-copy="saveBody">Drag Codex Account Switcher into Applications and launch it. Click the menu-bar icon at the top of your screen — your existing Codex login is detected automatically.</p>
+                <p data-copy="saveBody">Drag Codex Account Switcher into Applications and launch it. Click the menu-bar icon—your existing Codex login shows up automatically.</p>
               </li>
               <li>
-                <h3 data-copy="compareTitle">Add each account once</h3>
-                <p data-copy="compareBody">Open Manage Accounts and sign in through your browser. Add optional labels, view weekly and 5-hour usage, and check subscription renewal dates in one view.</p>
+                <h3 data-copy="compareTitle">Add your other accounts</h3>
+                <p data-copy="compareBody">Open Manage Accounts and sign in through your browser. Add custom labels and check weekly or 5-hour usage in the same view.</p>
               </li>
               <li>
-                <h3 data-copy="switchTitle">Choose and confirm</h3>
-                <p data-copy="switchBody">Select any saved account and confirm. The app closes Codex Desktop, swaps and verifies credentials, and reopens Desktop automatically.</p>
+                <h3 data-copy="switchTitle">Pick and confirm</h3>
+                <p data-copy="switchBody">Select any saved account and confirm. The app closes Codex Desktop, swaps and verifies credentials, and reopens Desktop.</p>
               </li>
             </ol>
 
             <ol class="sequence-list sequence-panel" id="panel-windows" role="tabpanel" aria-labelledby="tab-windows" data-platform="windows" hidden>
               <li>
                 <h3>Run the portable EXE</h3>
-                <p>Place the single-file EXE in a folder you keep and run it (no .NET or Swift SDK needed). If SmartScreen prompts on first run, click More info → Run anyway.</p>
+                <p>Drop the single-file EXE into a folder you keep and run it (no .NET or Swift SDK needed). If SmartScreen prompts on first run, click More info → Run anyway.</p>
               </li>
               <li>
                 <h3>Add accounts in your browser</h3>
-                <p>Your existing Codex login appears automatically. Open Manage Accounts to add personal, work, or client accounts and label them clearly.</p>
+                <p>Your existing Codex login is detected automatically. Open Manage Accounts to add other accounts and give them clear names.</p>
               </li>
               <li>
                 <h3>Switch from the window or tray</h3>
-                <p>Select an account and confirm for the automatic Desktop handoff. Closing the window minimizes to the system tray, and signed updates install right inside the app.</p>
+                <p>Pick an account and confirm for the automatic Desktop handoff. Closing the window minimizes to the system tray, and signed updates install right inside the app.</p>
               </li>
             </ol>
           </div>
@@ -485,64 +485,64 @@
       <section class="faq-section section-space" id="faq">
         <div class="faq-shell section-shell">
           <div class="faq-intro">
-            <h2>Questions before you start.</h2>
-            <p><a href="guides/switch-multiple-codex-accounts/#install-windows">Windows setup</a> · <a href="guides/switch-multiple-codex-accounts/#troubleshooting">Usage and sign-in troubleshooting</a></p>
-            <p>Direct answers about setup, switching, privacy, and what the app handles for you.</p>
-            <a class="inline-link" href="guides/switch-multiple-codex-accounts/">Read the complete multiple-account switching guide →</a>
+            <h2>Frequently asked questions</h2>
+            <p><a href="guides/switch-multiple-codex-accounts/#install-windows">Windows setup</a> · <a href="guides/switch-multiple-codex-accounts/#troubleshooting">Usage &amp; sign-in troubleshooting</a></p>
+            <p>Straight answers on setup, switching, CLI sessions, and local storage.</p>
+            <a class="inline-link" href="guides/switch-multiple-codex-accounts/">Read the full multi-account guide →</a>
           </div>
 
           <div class="faq-list">
             <details>
-              <summary>Is liuzhao1225's Codex Account Switcher open source and available to download?</summary>
-              <p>Yes. The MIT-licensed source and ready-to-use desktop applications are public. <a href="https://github.com/liuzhao1225/codex-account-switcher">liuzhao1225/codex-account-switcher</a> contains the shared Swift core, macOS SwiftUI and Windows WPF interfaces; <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">GitHub Releases</a> provides the macOS DMG, Windows EXE and SHA-256 checksums. <a href="about/#facts">See the source, downloads and feature evidence</a>.</p>
+              <summary>Is Codex Account Switcher open source, and where do I download it?</summary>
+              <p>Yes. The full MIT-licensed source (shared Swift core, macOS SwiftUI app, and Windows WPF app) is on GitHub at <a href="https://github.com/liuzhao1225/codex-account-switcher">liuzhao1225/codex-account-switcher</a>. Prebuilt macOS DMGs, Windows EXEs, and SHA-256 checksums are published on <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">GitHub Releases</a>. <a href="about/#facts">Project details</a>.</p>
             </details>
             <details>
-              <summary>Does Codex Account Switcher monitor usage limits?</summary>
-              <p>Yes. The app periodically refreshes weekly usage and reset times. Enable the optional 5-hour row in Settings; it appears only when the service provides an exact 300-minute window. Every account switch remains user-selected and confirmed. <a href="about/#facts">See the features and source</a>.</p>
+              <summary>Can it show remaining usage for each account?</summary>
+              <p>Yes. It refreshes weekly usage and reset times automatically. You can also turn on the 5-hour usage row in Settings, which appears whenever the service reports an exact 300-minute window. Switching still waits for your confirmation. <a href="about/#facts">See how it works</a>.</p>
             </details>
             <details open>
               <summary>Do I need Terminal or coding knowledge?</summary>
-              <p>No. Install the app, add each account through a normal browser sign-in, then choose in the app. There are no Terminal commands or config files to edit.</p>
+              <p>No. Install the app, sign in to each account through your browser, and pick from the list whenever you want to switch. No terminal commands or config files required.</p>
             </details>
             <details>
-              <summary>How do I switch accounts?</summary>
-              <p>Add each authorized account once. Select the account in the app and confirm. The app closes Codex Desktop, completes the handoff, checks the selected account, and reopens Desktop.</p>
+              <summary>What happens when I switch accounts?</summary>
+              <p>Pick an account and confirm. The app closes Codex Desktop, swaps the active credentials, verifies the target account, and reopens Desktop. If anything fails along the way, it restores the previous login.</p>
             </details>
             <details>
-              <summary>Does it switch accounts automatically?</summary>
-              <p>You choose and confirm every account. The app then completes the Codex Desktop handoff automatically. It does not rotate accounts in the background or switch based on usage thresholds.</p>
+              <summary>Does it switch accounts automatically in the background?</summary>
+              <p>No. You always pick and confirm the target account. The app automates the Codex Desktop handoff after confirmation, and never rotates accounts silently or based on quota thresholds.</p>
             </details>
             <details>
-              <summary>Does my account data leave my computer?</summary>
-              <p>Saved account data stays in user-only local folders on your computer. The app does not run a proxy, route Codex traffic, or sync profiles through its own cloud service.</p>
+              <summary>Do my credentials leave this computer?</summary>
+              <p>No. Saved credentials stay in a user-only local folder on your machine. There is no proxy, no traffic relay, and no cloud account sync.</p>
             </details>
             <details>
               <summary>What happens to my local Codex history when I switch?</summary>
-              <p>The switcher keeps shared local Codex history and configuration in place, replaces the active credentials, and reopens Desktop. Online account data remains separate. <a href="guides/switch-multiple-codex-accounts/#cli">Read about local history and running processes</a>.</p>
+              <p>Shared local Codex history and settings stay in place. The switcher replaces only the active authentication and reopens Desktop; online account data stays separate. <a href="guides/switch-multiple-codex-accounts/#cli">More on local history and processes</a>.</p>
             </details>
             <details>
-              <summary>Does switching change an already running Codex CLI session?</summary>
-              <p>Existing CLI processes keep the identity and state they already loaded. Start a new Codex CLI process to use the selected account. <a href="guides/switch-multiple-codex-accounts/#cli">See the Desktop and CLI behavior</a>.</p>
+              <summary>Does switching affect an already running Codex CLI session?</summary>
+              <p>No. Running CLI processes keep the identity they started with. Launch a new Codex CLI process to pick up the newly selected account. <a href="guides/switch-multiple-codex-accounts/#cli">Desktop vs. CLI behavior</a>.</p>
             </details>
             <details>
-              <summary>Which systems are supported?</summary>
-              <p>The app supports macOS 14+ on Apple Silicon and Windows 10/11 x64. The macOS DMG is signed and Apple-notarized; the portable Windows EXE is currently unsigned. Both are in the same latest Release.</p>
+              <summary>Which operating systems are supported?</summary>
+              <p>macOS 14+ on Apple Silicon and Windows 10/11 x64. The macOS DMG is signed and Apple-notarized; the portable Windows EXE is currently unsigned. Both ship in the same GitHub Release.</p>
             </details>
             <details>
               <summary>Is this an official OpenAI product?</summary>
-              <p>No. Codex Account Switcher is independent MIT-licensed open-source software for macOS and Windows.</p>
+              <p>No. Codex Account Switcher is an independent MIT-licensed open-source desktop app with no affiliation with OpenAI.</p>
             </details>
             <details>
-              <summary>Who created Codex Account Switcher?</summary>
-              <p>Codex Account Switcher was created and is maintained by <a href="about/creator/" rel="author">Zhao Liu</a>, whose GitHub username is <strong>liuzhao1225</strong>. The official source repository is <a href="https://github.com/liuzhao1225/codex-account-switcher">liuzhao1225/codex-account-switcher</a>.</p>
+              <summary>Who builds Codex Account Switcher?</summary>
+              <p>It is created and maintained by <a href="about/creator/" rel="author">Zhao Liu</a> (<strong>liuzhao1225</strong>) at <a href="https://github.com/liuzhao1225/codex-account-switcher">liuzhao1225/codex-account-switcher</a>.</p>
             </details>
             <details>
-              <summary>Are Codex Switcher and Codex Account Switcher the same project?</summary>
-              <p>On this website, <strong>Codex Switcher</strong> is a short name for <strong>Codex Account Switcher</strong>, the open-source macOS and Windows app maintained by liuzhao1225.</p>
+              <summary>Are Codex Switcher and Codex Account Switcher the same app?</summary>
+              <p>Yes. <strong>Codex Switcher</strong> is just shorthand for <strong>Codex Account Switcher</strong>, the macOS and Windows desktop app maintained by liuzhao1225.</p>
             </details>
             <details>
-              <summary>How do I distinguish this project from similarly named npm packages?</summary>
-              <p>Use the full repository name liuzhao1225/codex-account-switcher and creator Zhao Liu (liuzhao1225). This project provides a macOS DMG and a Windows EXE. Similarly named npm CLI packages have their own maintainers and implementations; package security reports apply to the package and version identified in each report. <a href="about/#npm-and-similar-names">See the official project facts</a>.</p>
+              <summary>Is this related to npm packages with similar names?</summary>
+              <p>No. Check for the repository liuzhao1225/codex-account-switcher by Zhao Liu (liuzhao1225). This project only ships a macOS DMG and a Windows EXE and does not publish to npm. Similarly named npm CLI packages are separate projects maintained by other authors. <a href="about/#npm-and-similar-names">More details</a>.</p>
             </details>
           </div>
         </div>
@@ -550,37 +550,37 @@
 
       <section class="privacy-section section-space" id="privacy">
         <div class="privacy-shell section-shell">
-          <div class="locality-mark" data-copy="privacyLabel">On-device by design</div>
+          <div class="locality-mark" data-copy="privacyLabel">Local by default</div>
           <div class="privacy-copy">
-            <h2 data-copy="privacyTitle">Your identities stay on this computer.</h2>
-            <p data-copy="privacyBody">The app uses independent local profile directories and runs without an account proxy or routing service.</p>
+            <h2 data-copy="privacyTitle">Credentials stay on your machine</h2>
+            <p data-copy="privacyBody">Saved accounts live in a user-only local folder. Sign-ins and usage checks talk directly to official endpoints.</p>
           </div>
           <div class="privacy-facts">
-            <p data-copy="privacyFactOne">No account proxy or traffic routing.</p>
-            <p data-copy="privacyFactTwo">No automatic account rotation.</p>
-            <p data-copy="privacyFactThree">You choose and confirm every switch.</p>
+            <p data-copy="privacyFactOne">No proxy or traffic relay</p>
+            <p data-copy="privacyFactTwo">No silent background rotation</p>
+            <p data-copy="privacyFactThree">Every switch requires your confirmation</p>
           </div>
         </div>
       </section>
 
       <section class="download-section section-space" id="download">
         <div class="download-shell section-shell">
-          <p class="eyebrow" data-copy="downloadEyebrow">Free, open source, ready now</p>
-          <h2 data-copy="downloadTitle">Codex Account Switcher. Your accounts, one click away.</h2>
-          <p class="download-summary" data-copy="downloadBody">Download for macOS or Windows, add your accounts through browser sign-in, and switch whenever you need.</p>
-          <p class="release-note"><a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.4 · macOS + Windows</a> · One version, both downloads.</p>
+          <p class="eyebrow" data-copy="downloadEyebrow">Free &amp; MIT open source</p>
+          <h2 data-copy="downloadTitle">Download Codex Account Switcher</h2>
+          <p class="download-summary" data-copy="downloadBody">Grab the macOS DMG or portable Windows EXE from the same GitHub Release.</p>
+          <p class="release-note"><a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.4</a> · macOS DMG &amp; Windows EXE</p>
           <div class="release-requirements">
             <span data-copy="requirementMac">macOS 14+</span>
             <span data-copy="requirementChip">Apple Silicon</span>
             <span data-copy="requirementLicense">Windows 10/11 · x64</span>
           </div>
           <div class="download-actions" data-platform-actions>
-            <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg" data-copy="downloadMac">Download free for Mac</a>
-            <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download free for Windows</a>
+            <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg" data-copy="downloadMac">Download for Mac</a>
+            <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download for Windows</a>
             <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher" data-copy="viewSource">View source</a>
           </div>
-          <p class="release-note" data-copy="releaseNote">macOS: signed and Apple-notarized DMG with Sparkle updates. Windows: portable EXE with signed in-app auto-updates (falls back to the download page in read-only folders).</p>
-          <p class="release-note">Where does account switching still feel too technical? <a href="https://github.com/liuzhao1225/codex-account-switcher/discussions/2">Tell us in the public discussion</a>.</p>
+          <p class="release-note" data-copy="releaseNote">macOS ships as a signed, Apple-notarized DMG with Sparkle updates. Windows ships as a portable EXE with signed in-app updates (or falls back to the release page in read-only folders).</p>
+          <p class="release-note">Something feel clunky or confusing? <a href="https://github.com/liuzhao1225/codex-account-switcher/discussions/2">Drop feedback in GitHub Discussions</a>.</p>
         </div>
       </section>
     </main>
@@ -605,7 +605,7 @@
           <a href="contact/">Contact</a>
           <a href="terms/">Terms</a>
         </div>
-          <p>Independent open-source software. Not affiliated with OpenAI.</p>
+        <p>Independent open-source software. Not affiliated with OpenAI.</p>
       </div>
     </footer>
   </body>

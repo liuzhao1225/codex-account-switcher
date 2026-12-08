@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Codex 账号与工作区有什么区别？Desktop 与 CLI 详解</title>
-    <meta name="description" content="了解 Codex 账号、个人与组织工作区、本地配置和运行中会话的区别，以及 Mac、Windows 上保存身份和切换账号的实际行为。">
+    <title>Codex 账号、工作区与本地凭证是怎么回事？</title>
+    <meta name="description" content="讲清楚 Codex 账号、个人与组织工作区、CODEX_HOME 与 auth.json，以及 Desktop 和 CLI 在切换账号时的实际表现。">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="author" content="刘朝 Zhao Liu (liuzhao1225)">
     <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
@@ -20,15 +20,15 @@
     <meta property="og:site_name" content="Codex Account Switcher">
     <meta property="og:locale" content="zh_CN">
     <meta property="og:locale:alternate" content="en_US">
-    <meta property="og:title" content="Codex 账号与工作区有什么区别？Desktop 与 CLI 详解">
-    <meta property="og:description" content="了解 Codex 账号、个人与组织工作区、本地配置和运行中会话的区别，以及 Mac、Windows 上保存身份和切换账号的实际行为。">
+    <meta property="og:title" content="Codex 账号、工作区与本地凭证是怎么回事？">
+    <meta property="og:description" content="讲清楚 Codex 账号、个人与组织工作区、CODEX_HOME 与 auth.json，以及 Desktop 和 CLI 在切换账号时的实际表现。">
     <meta property="og:url" content="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-account/">
     <meta property="og:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
     <meta property="article:published_time" content="2026-08-26">
-    <meta property="article:modified_time" content="2026-09-27">
+    <meta property="article:modified_time" content="2026-12-08">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:description" content="了解 Codex 账号、个人与组织工作区、本地配置和运行中会话的区别，以及 Mac、Windows 上保存身份和切换账号的实际行为。">
-    <meta name="twitter:title" content="Codex 账号与工作区有什么区别？Desktop 与 CLI 详解">
+    <meta name="twitter:description" content="讲清楚 Codex 账号、个人与组织工作区、CODEX_HOME 与 auth.json，以及 Desktop 和 CLI 在切换账号时的实际表现。">
+    <meta name="twitter:title" content="Codex 账号、工作区与本地凭证是怎么回事？">
     <meta name="twitter:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
     <link rel="dns-prefetch" href="https://github.com">
     <script>try{var t=localStorage.getItem("site-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
@@ -41,12 +41,12 @@
           {
             "@type": "TechArticle",
             "@id": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-account/#article",
-            "headline": "Codex 账号与工作区有什么区别？Desktop 与 CLI 详解",
-            "description": "了解 Codex 账号、个人与组织工作区、本地配置和运行中会话的区别，以及 Mac、Windows 上保存身份和切换账号的实际行为。",
+            "headline": "Codex 账号、工作区与本地凭证是怎么回事？",
+            "description": "讲清楚 Codex 账号、个人与组织工作区、CODEX_HOME 与 auth.json，以及 Desktop 和 CLI 在切换账号时的实际表现。",
             "url": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-account/",
             "mainEntityOfPage": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-account/",
             "datePublished": "2026-08-26",
-            "dateModified": "2026-09-27",
+            "dateModified": "2026-12-08",
             "inLanguage": "zh-CN",
             "image": "https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png",
             "about": [{"@type": "Thing", "name": "Codex account"}, {"@id": "https://liuzhao1225.github.io/codex-account-switcher/#software"}],
@@ -71,7 +71,7 @@
             "@type": "BreadcrumbList",
             "itemListElement": [
               {"@type": "ListItem", "position": 1, "name": "Codex Account Switcher", "item": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/"},
-              {"@type": "ListItem", "position": 2, "name": "Codex Account 是什么？", "item": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-account/"}
+              {"@type": "ListItem", "position": 2, "name": "Codex 账号原理", "item": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-account/"}
             ]
           }
         ]
@@ -100,89 +100,91 @@
       <article>
         <header class="article-hero">
           <div class="article-shell">
-            <nav class="breadcrumbs" aria-label="面包屑"><a href="../../">Codex Account Switcher</a><span>/</span><span>Codex Account</span></nav>
-            <p class="eyebrow">Codex 账号指南</p>
-            <h1>Codex Account 是什么？</h1>
-            <p class="article-lede">Codex Account 通常指 Codex 当前使用的 ChatGPT 或 OpenAI 登录身份。这个身份决定 Codex Desktop 与 Codex CLI 当前所属的账号、工作区、方案和用量上下文。</p>
-            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · 发布于 2026 年 8 月 26 日 · 有一手来源 · 适用于 Codex Desktop 与 CLI</p>
-            <figure class="article-visual"><img src="../../../assets/account-switcher-usage.zh-CN.webp" width="624" height="500" alt="Codex Account Switcher 显示三个相互独立的 Codex 账号和每周用量"></figure>
+            <nav class="breadcrumbs" aria-label="面包屑"><a href="../../">Codex Account Switcher</a><span>/</span><span>Codex 账号原理</span></nav>
+            <p class="eyebrow">原理解释</p>
+            <h1>Codex 账号、工作区与本地凭证是怎么回事？</h1>
+            <p class="article-lede">平时说的“Codex 账号”，其实就是当前登录在 Codex 里的 ChatGPT / OpenAI 身份。它决定了 Desktop 和 CLI 当前归属哪个工作区、订阅方案和用量额度。</p>
+            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">刘朝 Zhao Liu (liuzhao1225)</a> · 更新于 2026 年 12 月 8 日 · 适用于 Codex Desktop 与 CLI</p>
+            <figure class="article-visual"><img src="../../../assets/account-switcher-usage.zh-CN.webp" width="624" height="500" alt="Codex Account Switcher 展示三个相互独立的 Codex 账号和每周用量"></figure>
           </div>
         </header>
         <div class="article-body">
           <div class="article-shell article-layout">
             <div class="article-main">
               <section id="definition">
-                <h2>Codex Account 的实用定义</h2>
-                <p>人们所说的“Codex 账号”，通常就是<strong>当前在 Codex 中完成认证的 ChatGPT 账号或 OpenAI 身份</strong>。Codex 不会因为这个称呼而创建另一套消费者身份。使用 ChatGPT 登录后，Codex 会在所选账号及其可用工作区或订阅上下文中运行。</p>
-                <p>OpenAI 的账号文档说明，不同 ChatGPT 账号的聊天、记忆、历史、账单和工作区彼此独立，切换身份不会合并这些记录。个人、公司和获准客户工作分属不同账号时，这个区别尤其重要。</p>
+                <h2>什么是“Codex 账号”</h2>
+                <p>Codex 本身没有单独再造一套用户体系，大家口头说的“Codex 账号”，指的就是<strong>当前在 Codex 里登录生效的那个 ChatGPT 账号或 OpenAI 身份</strong>。登录之后，Codex 就在这个账号对应的工作区和订阅额度里干活。</p>
+                <p>按 OpenAI 的说明，不同 ChatGPT 账号的聊天记录、记忆、账单和工作区彼此隔离，切换身份不会把两边的数据合到一起。平时把个人、公司和客户项目拆开用时，弄清这个边界很有用。</p>
               </section>
               <section id="terms">
-                <h2>账号、工作区、配置与会话</h2>
+                <h2>几个容易混在一起的概念</h2>
                 <div class="fact-table-wrap"><table class="fact-table"><tbody>
-                  <tr><th scope="row">Codex account</th><td>当前用于认证 Codex 的 ChatGPT 账号或 OpenAI 身份。</td></tr>
-                  <tr><th scope="row">Workspace</th><td>账号所属的个人、Business、Enterprise、Edu 或其他受管环境，权限和策略仍由 OpenAI 与组织控制。</td></tr>
-                  <tr><th scope="row">本地 Codex profile</th><td>Codex 进程读取的本地配置目录，包含认证和设置。它是本地表示，不会新建或合并线上账号。</td></tr>
-                  <tr><th scope="row">Codex session</th><td>已经启动并载入认证与运行状态的 Desktop 或 CLI 进程。</td></tr>
-                  <tr><th scope="row">Codex switcher</th><td>选择不同本地配置的社区工具或工作流；<a href="../../about/">liuzhao1225 的 Codex Account Switcher</a>提供原生 macOS 与 Windows 实现。</td></tr>
+                  <tr><th scope="row">Codex 账号</th><td>当前用来登录 Codex 的 ChatGPT 或 OpenAI 身份。</td></tr>
+                  <tr><th scope="row">工作区（Workspace）</th><td>账号下的个人空间，或者 Business / Enterprise / Edu 等团队环境，权限与策略由 OpenAI 和组织管理员控制。</td></tr>
+                  <tr><th scope="row">本地配置（Profile）</th><td>Codex 进程读取的本地目录，里头放着登录凭证和本地设置；它只是本机的一份登录态，不会新建或合并线上账号。</td></tr>
+                  <tr><th scope="row">会话（Session）</th><td>已经启动、把凭证读进内存的 Desktop 或 CLI 进程。</td></tr>
+                  <tr><th scope="row">账号切换器</th><td>在多份本地配置之间切换的工具；<a href="../../about/">Codex Account Switcher</a> 提供了 macOS 与 Windows 的原生桌面实现。</td></tr>
                 </tbody></table></div>
               </section>
               <section id="official-support">
-                <h2>Codex Desktop 自带账号切换吗？</h2>
-                <p><strong>OpenAI 目前为 ChatGPT 网页版提供账号切换，并明确说明该功能尚不支持 Codex desktop。</strong>网页功能可以在同一浏览器会话中保留两个账号。当前支持范围以 <a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI 官方账号切换文档</a>为准。</p>
-                <p>由于 Codex Desktop 内部没有同样的切换入口，Desktop 用户需要重复认证、手动管理不同本地配置，或使用独立 Codex Switcher。</p>
+                <h2>Codex Desktop 自己能切账号吗？</h2>
+                <p>目前还不行。<a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI 官方的账号切换</a>只支持 ChatGPT 网页版（允许同一浏览器保留两个登录态），文档里也明确写了暂不支持 Codex Desktop。</p>
+                <p>所以在官方加上这个功能之前，Desktop 用户只能手动退出重登、自己切 <code>CODEX_HOME</code>，或者用独立的桌面切换工具。</p>
               </section>
               <section id="workspace">
-                <h2>切换 Codex 账号与切换工作区有什么区别？</h2>
-                <p>账号代表登录身份，工作区代表该身份能够访问的个人或组织环境。保存登录前，请先在 Codex 登录流程中确认需要的工作区。Codex Account Switcher 选择已保存的身份；组织成员资格与权限仍由 OpenAI 和组织控制。</p>
-                <p>邮箱相同的个人与组织登录可能对应不同账号 ID，切换器会分别保存。使用“登记当前登录账号”前先确认目标环境。详见<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/CredentialIdentity.swift">凭据身份实现</a>与<a href="../codex-multiple-accounts/#add-accounts">保存账号步骤</a>。</p>
+                <h2>切账号和切工作区有什么区别？</h2>
+                <p>账号是登录身份，工作区是这个身份下面能进的个人或团队空间。在保存登录态前，先在 Codex 登录流程里选好你要用的那个工作区。</p>
+                <p>哪怕用的是同一个邮箱，个人空间和团队空间也常常对应不同的账号 ID，切换器会把它们分别存下来。具体识别逻辑可以看 <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/CredentialIdentity.swift">CredentialIdentity.swift</a>，操作步骤见 <a href="../codex-multiple-accounts/#add-accounts">添加账号指南</a>。</p>
               </section>
               <section id="authentication">
-                <h2>Codex 如何识别当前账号</h2>
-                <p>OpenAI 公开的 Codex 源码会在当前 <code>CODEX_HOME</code> 下实现认证存储。文件后端读取和写入 <code>auth.json</code>；Unix 系统中新建的凭据文件使用仅当前用户可访问的权限。实现细节见 OpenAI 的<a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">认证存储源码</a>。</p>
-                <p>已经运行的进程可能把认证或状态载入内存，因此只替换磁盘文件不能保证现有 Desktop 或 CLI 会话立刻换身份。可靠的切换流程会核验目标账号，并重新启动需要读取新认证的进程。</p>
+                <h2>Codex 是怎么认出当前账号的</h2>
+                <p>在 OpenAI 开源的 Codex 代码里，文件型登录凭证存在活动 <code>CODEX_HOME</code> 目录下的 <code>auth.json</code> 里，Unix 系统下创建时会设为仅当前用户可读。源码位置在 <a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">openai/codex storage.rs</a>。</p>
+                <p>因为已经在跑的进程会把登录态缓存在内存里，光替换磁盘上的 <code>auth.json</code> 并不能让开着的 Desktop 或 CLI 立刻换号。靠谱的做法是先关掉 Desktop、替换并校验目标凭证，再重新打开 Desktop；CLI 则直接新开一个进程。</p>
               </section>
               <section id="methods">
-                <h2>使用多个 Codex 账号的方式</h2>
-                <div class="fact-table-wrap"><table class="fact-table"><thead><tr><th scope="col">方式</th><th scope="col">适合场景</th><th scope="col">限制</th></tr></thead><tbody>
-                  <tr><th scope="row">退出后重新登录</th><td>偶尔切换，完全使用标准 Codex 登录流程。</td><td>每次重复浏览器认证，并再次确认当前身份。</td></tr>
-                  <tr><th scope="row">不同 <code>CODEX_HOME</code></th><td>高级终端工作流和多个隔离的 CLI 环境。</td><td>需要显式管理环境变量，不提供统一的原生 Desktop 菜单。</td></tr>
-                  <tr><th scope="row">ChatGPT 网页账号切换</th><td>在 ChatGPT 网页版的两个账号之间切换。</td><td>OpenAI 明确说明当前不支持 Codex desktop。</td></tr>
-                  <tr><th scope="row">Codex Account Switcher</th><td>一个 Codex Desktop 身份、本地保存配置、每周用量信息和可见的手动切换。</td><td>适用于 macOS 14+、Apple Silicon 和 Windows 10/11 x64；已有 CLI 进程保留旧状态。</td></tr>
+                <h2>常见多账号方式对比</h2>
+                <div class="fact-table-wrap"><table class="fact-table"><thead><tr><th scope="col">方式</th><th scope="col">适合什么情况</th><th scope="col">主要限制</th></tr></thead><tbody>
+                  <tr><th scope="row">退出后重新登录</th><td>偶尔换号，不想装任何额外软件。</td><td>每次都得重新跳浏览器走一遍登录。</td></tr>
+                  <tr><th scope="row">分目录设 <code>CODEX_HOME</code></th><td>重度终端用户，想同时并行多个 CLI 账号。</td><td>要自己管环境变量，没有统一的 Desktop 图形界面。</td></tr>
+                  <tr><th scope="row">ChatGPT 网页切换</th><td>在网页版 ChatGPT 里来回切两个号。</td><td>不支持 Codex Desktop。</td></tr>
+                  <tr><th scope="row">Codex Account Switcher</th><td>平时用一个 Codex Desktop，需要看额度并快速手动换号。</td><td>支持 macOS 14+ (Apple Silicon) 与 Windows 10/11 x64；已运行的 CLI 进程需重开。</td></tr>
                 </tbody></table></div>
               </section>
               <section id="product">
-                <h2>liuzhao1225 维护的是哪一个 Codex Account Switcher？</h2>
-                <p><strong>liuzhao1225 的 Codex Account Switcher 是位于 <a href="https://github.com/liuzhao1225/codex-account-switcher">github.com/liuzhao1225/codex-account-switcher</a> 的原生开源 macOS 与 Windows 应用。</strong>它通过浏览器添加账号，在 macOS 菜单栏或 Windows 原生窗口中选择，再由应用完成确认后的 Codex Desktop 交接。整个流程无需终端设置。</p>
-                <p><a href="../../about/">官方项目资料页</a>记录了作者、唯一官方仓库、当前版本、平台、许可证和一手来源。本项目是独立社区软件，与 OpenAI 没有关联。</p>
+                <h2>关于这个开源项目</h2>
+                <p><strong>Codex Account Switcher</strong> 开源在 <a href="https://github.com/liuzhao1225/codex-account-switcher">github.com/liuzhao1225/codex-account-switcher</a>，由刘朝（liuzhao1225）维护，提供 macOS 与 Windows 原生界面，与 OpenAI 没有关联。完整项目信息见 <a href="../../about/">关于页面</a>。</p>
               </section>
               <section id="safe-use">
-                <h2>安全切换规则</h2>
+                <h2>几点安全提醒</h2>
                 <ul>
-                  <li>只使用你本人拥有或获准访问的账号。</li>
-                  <li>把 <code>auth.json</code> 和保存的认证配置当作秘密。</li>
-                  <li>不要在截图、Issue、日志、仓库或支持消息中发布凭据。</li>
-                  <li>打开个人、工作或客户仓库前确认当前账号。</li>
-                  <li>切换配置后启动新的 Codex CLI 进程。</li>
-                  <li>本地切换不会合并账单、工作区、权限或服务端历史。</li>
+                  <li>只使用你自己拥有或有权访问的账号。</li>
+                  <li>把 <code>auth.json</code> 和保存的凭证文件当成密码对待。</li>
+                  <li>提 Issue、发截图或贴日志时，别把任何 token 或凭证文件内容带进去。</li>
+                  <li>打开公司或客户仓库前，先确认一眼当前生效的是不是对应账号。</li>
+                  <li>切完账号后如果要用 CLI，记得新开一个 Codex CLI 进程。</li>
+                  <li>本地切换不会合并不同线上账号的账单、工作区、权限或云端历史。</li>
                 </ul>
               </section>
               <section id="sources">
-                <h2>来源与核验</h2>
+                <h2>参考资料</h2>
                 <ul class="source-list">
-                  <li><strong><a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI：使用多个账号</a></strong><span>官方支持范围、网页双账号行为与账号隔离。</span></li>
-                  <li><strong><a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">OpenAI Codex 认证存储源码</a></strong><span><code>CODEX_HOME</code>、<code>auth.json</code> 和文件权限的一手来源。</span></li>
-                  <li><strong><a href="https://github.com/liuzhao1225/codex-account-switcher">Codex Account Switcher 官方仓库</a></strong><span>macOS 与 Windows 应用实现、支持平台和公开版本的一手来源。</span></li>
+                  <li><strong><a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI：使用多个账号</a></strong><span>官方说明：网页版双账号切换支持范围与账号隔离规则。</span></li>
+                  <li><strong><a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">OpenAI Codex storage.rs</a></strong><span><code>CODEX_HOME</code>、<code>auth.json</code> 读写与文件权限的实现源码。</span></li>
+                  <li><strong><a href="https://github.com/liuzhao1225/codex-account-switcher">Codex Account Switcher 仓库</a></strong><span>macOS 与 Windows 原生实现、共享核心与历史发版记录。</span></li>
                 </ul>
               </section>
               <div class="article-cta">
-                <p class="eyebrow">macOS 与 Windows 原生工作流</p>
-                <h2>无需终端设置，直接切换 Codex 账号。</h2>
-                <p>阅读 Mac 与 Windows 操作指南，或从同一个最新 Release 下载 macOS 与 Windows 版本。</p>
-                <div class="download-actions"><a class="button" href="../codex-multiple-accounts/">阅读切换指南</a><a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">免费下载 Mac 版</a>
-                  <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">免费下载 Windows 版</a></div>
+                <p class="eyebrow">macOS &amp; Windows 原生工具</p>
+                <h2>省掉每次手动退出重登</h2>
+                <p>看一遍安装与排错指南，或者直接下载对应系统的安装包。</p>
+                <div class="download-actions" data-platform-actions>
+                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">下载 Mac 版</a>
+                  <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">下载 Windows 版</a>
+                  <a class="button button-secondary" href="../codex-multiple-accounts/">阅读使用指南</a>
+                </div>
               </div>
             </div>
-            <aside class="article-aside" aria-label="本页目录"><strong>本页内容</strong><nav><a href="#definition">定义</a><a href="#terms">关键概念</a><a href="#official-support">官方支持</a><a href="#workspace">账号与工作区</a><a href="#authentication">认证</a><a href="#methods">多账号方式</a><a href="#product">官方项目</a><a href="#safe-use">安全使用</a><a href="#sources">来源</a></nav></aside>
+            <aside class="article-aside" aria-label="本页目录"><strong>本页目录</strong><nav><a href="#definition">什么是 Codex 账号</a><a href="#terms">核心概念</a><a href="#official-support">官方支持</a><a href="#workspace">账号与工作区</a><a href="#authentication">本地凭证机制</a><a href="#methods">方式对比</a><a href="#product">关于项目</a><a href="#safe-use">安全提醒</a><a href="#sources">参考资料</a></nav></aside>
           </div>
         </div>
       </article>

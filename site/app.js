@@ -142,8 +142,8 @@ if (typeof document.querySelectorAll === "function") {
 
     document.querySelectorAll("[data-platform-badge]").forEach((badge) => {
       badge.textContent = isChinese
-        ? (detectedOS === "windows" ? "已为你推荐 Windows 10/11 x64 版" : "已为你推荐 macOS Apple Silicon 版")
-        : (detectedOS === "windows" ? "Recommended for Windows 10/11 x64" : "Recommended for macOS Apple Silicon");
+        ? (detectedOS === "windows" ? "当前系统：Windows 10/11 x64" : "当前系统：macOS (Apple Silicon)")
+        : (detectedOS === "windows" ? "Detected: Windows 10/11 x64" : "Detected: macOS (Apple Silicon)");
       badge.hidden = false;
     });
   }
@@ -160,21 +160,21 @@ if (typeof document.querySelectorAll === "function") {
 
     const copy = isChinese ? {
       mac: {
-        title: "正在下载 Mac 版 · 接下来 3 步完成首次配置",
+        title: "开始下载 Mac 版 · 3 步完成上手",
         steps: [
-          "打开已通过 Apple 公证的 DMG，将应用拖入“应用程序”文件夹。",
-          "启动后点击顶部菜单栏图标，当前已登录的 Codex 账号会自动导入。",
-          "在“管理账号”中通过浏览器添加其他账号，切换时选择并确认即可。"
+          "打开公证 DMG，把应用拖进“应用程序”文件夹。",
+          "启动后点顶部菜单栏图标，本机已登录的 Codex 账号会自动识别进来。",
+          "在“管理账号”里走浏览器登录添加其他账号，点选并确认即可切换。"
         ],
         sha: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg.sha256",
         doc: `${guideBase}#install-macos`
       },
       windows: {
-        title: "正在下载 Windows 版 · 接下来 3 步完成首次配置",
+        title: "开始下载 Windows 版 · 3 步完成上手",
         steps: [
-          "将免安装单文件 EXE 放到固定文件夹后运行（若弹出 SmartScreen，点“更多信息 → 仍要运行”）。",
-          "打开主窗口后自动读取已有登录；在“管理账号”中通过浏览器添加其他账号。",
-          "关闭窗口会最小化到系统托盘，随时点击托盘图标查看额度并确认切换。"
+          "把免安装单文件 EXE 放进固定文件夹后双击运行（若弹 SmartScreen，点“更多信息 → 仍要运行”）。",
+          "打开窗口后会自动读取当前登录；在“管理账号”里通过浏览器添入其他账号。",
+          "点关闭按钮会常驻系统托盘，随时点托盘图标看额度并确认切换。"
         ],
         sha: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe.sha256",
         doc: `${guideBase}#install-windows`
@@ -183,9 +183,9 @@ if (typeof document.querySelectorAll === "function") {
       mac: {
         title: "Downloading for Mac · Next 3 steps",
         steps: [
-          "Open the Apple-notarized DMG and drag Codex Account Switcher to Applications.",
-          "Click the menu-bar icon — your current Codex sign-in is detected automatically.",
-          "Use Manage Accounts to add more accounts in your browser, then select and confirm to switch."
+          "Open the notarized DMG and drag Codex Account Switcher into Applications.",
+          "Click the menu-bar icon—your existing Codex login appears automatically.",
+          "Open Manage Accounts to add more accounts via browser sign-in, then pick and confirm to switch."
         ],
         sha: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg.sha256",
         doc: `${guideBase}#install-macos`
@@ -193,9 +193,9 @@ if (typeof document.querySelectorAll === "function") {
       windows: {
         title: "Downloading for Windows · Next 3 steps",
         steps: [
-          "Move the portable EXE to a folder you keep and run it (if SmartScreen appears, choose More info → Run anyway).",
-          "Open the window to see your current login, then add extra accounts via browser sign-in.",
-          "Closing the window hides it to the system tray; click the tray icon anytime to check usage and switch."
+          "Move the portable EXE to a folder you keep and run it (if SmartScreen prompts, click More info → Run anyway).",
+          "Launch the window to see your current login, then add other accounts via browser sign-in.",
+          "Closing the window minimizes it to the system tray—click the tray icon anytime to check usage and switch."
         ],
         sha: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe.sha256",
         doc: `${guideBase}#install-windows`

@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Codex Accounts and Workspaces | Desktop & CLI Guide</title>
-    <meta name="description" content="Understand Codex accounts, personal and organization workspaces, saved profiles, Desktop and CLI sessions, and account switching on Mac and Windows.">
+    <title>How Codex Accounts, Workspaces, and Local Auth Work</title>
+    <meta name="description" content="A clear breakdown of Codex accounts, workspaces, CODEX_HOME, auth.json, and how Desktop and CLI sessions behave when you switch accounts.">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="author" content="Zhao Liu (liuzhao1225)">
     <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
@@ -21,18 +21,18 @@
     <meta property="og:site_name" content="Codex Account Switcher">
     <meta property="og:locale" content="en_US">
     <meta property="og:locale:alternate" content="zh_CN">
-    <meta property="og:title" content="Codex Accounts and Workspaces | Desktop & CLI Guide">
-    <meta property="og:description" content="Understand Codex accounts, personal and organization workspaces, saved profiles, Desktop and CLI sessions, and account switching on Mac and Windows.">
+    <meta property="og:title" content="How Codex Accounts, Workspaces, and Local Auth Work">
+    <meta property="og:description" content="A clear breakdown of Codex accounts, workspaces, CODEX_HOME, auth.json, and how Desktop and CLI sessions behave when you switch accounts.">
     <meta property="og:url" content="https://liuzhao1225.github.io/codex-account-switcher/guides/codex-account/">
     <meta property="og:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
     <meta property="og:image:width" content="1774">
     <meta property="og:image:height" content="887">
     <meta property="og:image:alt" content="Codex Account Switcher showing separate Codex accounts and weekly usage on macOS">
     <meta property="article:published_time" content="2026-08-26">
-    <meta property="article:modified_time" content="2026-09-27">
+    <meta property="article:modified_time" content="2026-12-08">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Codex Accounts and Workspaces | Desktop & CLI Guide">
-    <meta name="twitter:description" content="Understand Codex accounts, personal and organization workspaces, saved profiles, Desktop and CLI sessions, and account switching on Mac and Windows.">
+    <meta name="twitter:title" content="How Codex Accounts, Workspaces, and Local Auth Work">
+    <meta name="twitter:description" content="A clear breakdown of Codex accounts, workspaces, CODEX_HOME, auth.json, and how Desktop and CLI sessions behave when you switch accounts.">
     <meta name="twitter:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
 
     <link rel="dns-prefetch" href="https://github.com">
@@ -46,12 +46,12 @@
           {
             "@type": "TechArticle",
             "@id": "https://liuzhao1225.github.io/codex-account-switcher/guides/codex-account/#article",
-            "headline": "Codex Accounts and Workspaces | Desktop & CLI Guide",
-            "description": "Understand Codex accounts, personal and organization workspaces, saved profiles, Desktop and CLI sessions, and account switching on Mac and Windows.",
+            "headline": "How Codex Accounts, Workspaces, and Local Auth Work",
+            "description": "A clear breakdown of Codex accounts, workspaces, CODEX_HOME, auth.json, and how Desktop and CLI sessions behave when you switch accounts.",
             "url": "https://liuzhao1225.github.io/codex-account-switcher/guides/codex-account/",
             "mainEntityOfPage": "https://liuzhao1225.github.io/codex-account-switcher/guides/codex-account/",
             "datePublished": "2026-08-26",
-            "dateModified": "2026-09-27",
+            "dateModified": "2026-12-08",
             "inLanguage": "en",
             "image": "https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png",
             "about": [
@@ -80,7 +80,7 @@
             "@id": "https://liuzhao1225.github.io/codex-account-switcher/guides/codex-account/#breadcrumbs",
             "itemListElement": [
               {"@type": "ListItem", "position": 1, "name": "Codex Account Switcher", "item": "https://liuzhao1225.github.io/codex-account-switcher/"},
-              {"@type": "ListItem", "position": 2, "name": "What is a Codex account?", "item": "https://liuzhao1225.github.io/codex-account-switcher/guides/codex-account/"}
+              {"@type": "ListItem", "position": 2, "name": "Codex account reference", "item": "https://liuzhao1225.github.io/codex-account-switcher/guides/codex-account/"}
             ]
           }
         ]
@@ -120,14 +120,14 @@
         <header class="article-hero">
           <div class="article-shell">
             <nav class="breadcrumbs" aria-label="Breadcrumb">
-              <a href="../../">Codex Account Switcher</a><span>/</span><span>Codex account</span>
+              <a href="../../">Codex Account Switcher</a><span>/</span><span>Codex account reference</span>
             </nav>
-            <p class="eyebrow">Codex account guide</p>
-            <h1>What is a Codex account?</h1>
-            <p class="article-lede">A Codex account is the ChatGPT or OpenAI identity whose authenticated session Codex uses. That identity determines the account, workspace, plan, and usage context visible to Codex Desktop and Codex CLI.</p>
-            <p class="article-meta">By <a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · Published August 26, 2026 · Source-backed guide · For Codex Desktop and CLI users</p>
+            <p class="eyebrow">How it works</p>
+            <h1>How Codex accounts, workspaces, and local auth work</h1>
+            <p class="article-lede">When people say “Codex account,” they mean the ChatGPT or OpenAI login currently authenticated in Codex. That login controls which workspace, plan, and usage quota Desktop and CLI use.</p>
+            <p class="article-meta">By <a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · Updated December 8, 2026 · For Codex Desktop &amp; CLI</p>
             <figure class="article-visual">
-              <img src="../../assets/account-switcher-usage.webp" width="624" height="500" alt="Three fictional Codex accounts with separate weekly usage displayed by Codex Account Switcher">
+              <img src="../../assets/account-switcher-usage.webp" width="624" height="500" alt="Three sample Codex accounts with separate weekly usage in Codex Account Switcher">
             </figure>
           </div>
         </header>
@@ -136,95 +136,95 @@
           <div class="article-shell article-layout">
             <div class="article-main">
               <section id="definition">
-                <h2>Codex account: a practical definition</h2>
-                <p>People often say “Codex account” to mean the <strong>ChatGPT account or OpenAI identity currently authenticated in Codex</strong>. Codex does not create a separate consumer identity with that phrase. When you sign in with ChatGPT, Codex operates in the context of the selected account and its available workspace or subscription.</p>
-                <p>OpenAI's account documentation says that separate ChatGPT accounts keep their chats, memory, history, billing, and workspaces independent. Switching identities does not merge those records. This distinction matters when a developer separates personal work, company work, or authorized client work across accounts.</p>
+                <h2>What “Codex account” actually means</h2>
+                <p>Codex doesn't have a separate user system of its own. A “Codex account” is simply the <strong>ChatGPT account or OpenAI identity currently signed in to Codex</strong>, along with whichever workspace and subscription come with it.</p>
+                <p>According to OpenAI's documentation, separate ChatGPT accounts keep their chats, memory, billing, and workspaces completely separate—switching accounts never merges them. That separation is the main reason people keep personal, company, and client logins apart.</p>
               </section>
 
               <section id="terms">
-                <h2>Account, workspace, profile, and session</h2>
+                <h2>Key concepts</h2>
                 <div class="fact-table-wrap">
                   <table class="fact-table">
                     <tbody>
-                      <tr><th scope="row">Codex account</th><td>The ChatGPT or OpenAI identity currently used to authenticate Codex.</td></tr>
-                      <tr><th scope="row">Workspace</th><td>An account-scoped personal, Business, Enterprise, Edu, or other managed context. Workspace access and policy remain controlled by OpenAI and the organization.</td></tr>
-                      <tr><th scope="row">Local Codex profile</th><td>A local configuration directory containing the authentication and settings a Codex process reads. A profile is a local representation; it does not create or merge an online account.</td></tr>
-                      <tr><th scope="row">Codex session</th><td>A running Desktop or CLI process that has already loaded authentication and runtime state.</td></tr>
-                      <tr><th scope="row">Codex switcher</th><td>A community tool or workflow that selects among local Codex profiles. <a href="../../about/">Codex Account Switcher by liuzhao1225</a> provides native macOS and Windows implementations.</td></tr>
+                      <tr><th scope="row">Codex account</th><td>The ChatGPT or OpenAI identity currently authenticating Codex.</td></tr>
+                      <tr><th scope="row">Workspace</th><td>The personal, Business, Enterprise, or Edu environment under that account. Permissions and policies stay with OpenAI and the org admin.</td></tr>
+                      <tr><th scope="row">Local profile</th><td>A local folder holding auth credentials and settings read by Codex. It represents a saved login on disk and never creates or merges online accounts.</td></tr>
+                      <tr><th scope="row">Session</th><td>An already-running Desktop or CLI process that has loaded credentials into memory.</td></tr>
+                      <tr><th scope="row">Account switcher</th><td>A local tool that swaps between saved profiles. <a href="../../about/">Codex Account Switcher</a> provides native macOS and Windows apps for this.</td></tr>
                     </tbody>
                   </table>
                 </div>
               </section>
 
               <section id="official-support">
-                <h2>Can Codex Desktop switch accounts by itself?</h2>
-                <p><strong>OpenAI currently documents account switching for ChatGPT web and says it is not yet supported in Codex desktop.</strong> The official ChatGPT web feature can keep two accounts signed in during one browser session. See <a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI's account-switching documentation</a> for its current availability and boundaries.</p>
-                <p>Because the web control does not provide the same switcher inside Codex Desktop, Desktop users otherwise repeat the authentication flow, manage distinct local profiles, or use an independent Codex switcher.</p>
+                <h2>Does Codex Desktop have built-in switching?</h2>
+                <p>Not yet. <a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI's built-in account switcher</a> applies to ChatGPT on the web (keeping two accounts signed in per browser session) and explicitly notes that Codex Desktop isn't supported yet.</p>
+                <p>Until that changes, Desktop users either sign out and back in, juggle separate <code>CODEX_HOME</code> folders, or use a local desktop switcher.</p>
               </section>
 
               <section id="workspace">
-                <h2>How does switching a Codex account differ from switching a workspace?</h2>
-                <p>An account is a login identity. A workspace is the personal or organizational context that identity can access. Confirm the intended workspace in Codex's sign-in flow before saving that login. Codex Account Switcher selects among saved identities; organization membership and permissions remain controlled by OpenAI and the organization.</p>
-                <p>Personal and organization logins with the same email can have different account IDs and are kept distinct. Confirm the intended context before using Register Current Account. See the <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/CredentialIdentity.swift">credential identity implementation</a> and <a href="../switch-multiple-codex-accounts/#add-accounts">account-saving steps</a>.</p>
+                <h2>Switching accounts vs. switching workspaces</h2>
+                <p>An account is the login identity; a workspace is the personal or org environment under it. Before saving a login, make sure you've picked the right workspace during Codex sign-in.</p>
+                <p>Even with the same email address, personal and organization logins often have different account IDs and are stored separately. See <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/CredentialIdentity.swift">CredentialIdentity.swift</a> and the <a href="../switch-multiple-codex-accounts/#add-accounts">account-saving steps</a>.</p>
               </section>
+
               <section id="authentication">
                 <h2>How Codex knows which account is active</h2>
-                <p>OpenAI's public Codex source implements authentication storage beneath the active <code>CODEX_HOME</code>. Its file backend reads and writes <code>auth.json</code>; on Unix systems, newly created credential files receive user-only permissions. The relevant implementation is visible in OpenAI's <a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">auth storage source</a>.</p>
-                <p>A running process may retain credentials or state already loaded into memory. For that reason, changing a file on disk does not guarantee that an existing Desktop or CLI session changes identity instantly. A reliable switching workflow verifies the selected account and starts the relevant process again.</p>
+                <p>In OpenAI's open-source Codex repository, file-based auth lives at <code>auth.json</code> inside the active <code>CODEX_HOME</code>, written with user-only permissions on Unix. You can read it directly in <a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">openai/codex storage.rs</a>.</p>
+                <p>Because running processes keep auth state in memory, swapping <code>auth.json</code> on disk won't switch an already-open Desktop or CLI session by itself. That's why a clean handoff closes Desktop, swaps and verifies the credential, and relaunches Desktop—while CLI sessions just need a fresh process.</p>
               </section>
 
               <section id="methods">
-                <h2>Ways to use multiple Codex accounts</h2>
+                <h2>Ways to juggle multiple accounts</h2>
                 <div class="fact-table-wrap">
                   <table class="fact-table">
                     <thead>
                       <tr><th scope="col">Method</th><th scope="col">Best for</th><th scope="col">Tradeoff</th></tr>
                     </thead>
                     <tbody>
-                      <tr><th scope="row">Sign out and sign in again</th><td>Occasional changes using the standard Codex login flow.</td><td>Repeats browser authentication and requires checking the active identity.</td></tr>
-                      <tr><th scope="row">Separate <code>CODEX_HOME</code> directories</th><td>Advanced terminal workflows and concurrently isolated CLI environments.</td><td>Requires explicit environment management and does not provide one native Desktop menu.</td></tr>
-                      <tr><th scope="row">ChatGPT web account switcher</th><td>Switching between two accounts in ChatGPT on the web.</td><td>OpenAI says the feature is not currently supported in Codex desktop.</td></tr>
-                      <tr><th scope="row">Codex Account Switcher</th><td>One Codex Desktop identity at a time, local saved profiles, weekly usage context, and a visible manual switch.</td><td>Supports macOS 14+ on Apple Silicon and Windows 10/11 x64; existing CLI processes keep their loaded state.</td></tr>
+                      <tr><th scope="row">Sign out and back in</th><td>Occasional switching with zero extra tools.</td><td>Repeats browser sign-in every time.</td></tr>
+                      <tr><th scope="row">Separate <code>CODEX_HOME</code> folders</th><td>Terminal workflows that run multiple CLI accounts side by side.</td><td>Manual env-var management; no unified Desktop UI.</td></tr>
+                      <tr><th scope="row">ChatGPT web switcher</th><td>Switching between two accounts on ChatGPT web.</td><td>Doesn't cover Codex Desktop.</td></tr>
+                      <tr><th scope="row">Codex Account Switcher</th><td>One active Codex Desktop account at a time with usage visibility and quick manual switching.</td><td>Supports macOS 14+ (Apple Silicon) and Windows 10/11 x64; running CLI sessions need a new process.</td></tr>
                     </tbody>
                   </table>
                 </div>
               </section>
 
               <section id="product">
-                <h2>Which Codex Account Switcher is maintained by liuzhao1225?</h2>
-                <p><strong>Codex Account Switcher by liuzhao1225 is the native open-source macOS and Windows app at <a href="https://github.com/liuzhao1225/codex-account-switcher">github.com/liuzhao1225/codex-account-switcher</a>.</strong> Add accounts through browser sign-in, choose in the macOS menu bar or Windows native window, and let the app complete the confirmed Codex Desktop handoff. No Terminal setup is required.</p>
-                <p>Use the <a href="../../about/">official project facts page</a> to verify the creator, canonical repository, current version, platform, license, and source record. The app is independent community software and has no affiliation with OpenAI.</p>
+                <h2>About this project</h2>
+                <p><strong>Codex Account Switcher</strong> is maintained by Zhao Liu (liuzhao1225) at <a href="https://github.com/liuzhao1225/codex-account-switcher">github.com/liuzhao1225/codex-account-switcher</a>. It's an independent MIT-licensed macOS and Windows app with no affiliation with OpenAI. More details on the <a href="../../about/">About page</a>.</p>
               </section>
 
               <section id="safe-use">
-                <h2>Safe account-switching rules</h2>
+                <h2>Basic safety habits</h2>
                 <ul>
-                  <li>Use only accounts you own or are authorized to access.</li>
-                  <li>Treat <code>auth.json</code> and saved authentication profiles as secrets.</li>
-                  <li>Never publish credentials in screenshots, issues, logs, repositories, or support messages.</li>
-                  <li>Confirm the active account before opening a personal, work, or client repository.</li>
-                  <li>Start a new Codex CLI process after changing the selected profile.</li>
-                  <li>Remember that local switching does not merge billing, workspaces, permissions, or service-side history.</li>
+                  <li>Only use accounts you own or are authorized to access.</li>
+                  <li>Treat <code>auth.json</code> and saved profile files like passwords.</li>
+                  <li>Never paste tokens or credential files into screenshots, issues, logs, or repos.</li>
+                  <li>Double-check the active account before opening a company or client repo.</li>
+                  <li>Launch a new Codex CLI process after switching if you want the terminal to use the new login.</li>
+                  <li>Keep in mind that local switching never merges billing, workspaces, permissions, or cloud history.</li>
                 </ul>
               </section>
 
               <section id="sources">
-                <h2>Sources and verification</h2>
+                <h2>References</h2>
                 <ul class="source-list">
-                  <li><strong><a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI: Use multiple accounts with account switching</a></strong><span>Official availability, two-account web behavior, and account separation.</span></li>
-                  <li><strong><a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">OpenAI Codex auth storage source</a></strong><span>Primary source for <code>CODEX_HOME</code>, <code>auth.json</code>, and file permission behavior.</span></li>
-                  <li><strong><a href="https://github.com/liuzhao1225/codex-account-switcher">Codex Account Switcher source repository</a></strong><span>Primary source for both native apps, their shared core, supported platforms, and unified release.</span></li>
+                  <li><strong><a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI: Use multiple accounts with account switching</a></strong><span>Official availability, two-account web behavior, and account isolation.</span></li>
+                  <li><strong><a href="https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs">OpenAI Codex storage.rs</a></strong><span>Implementation of <code>CODEX_HOME</code>, <code>auth.json</code>, and credential file permissions.</span></li>
+                  <li><strong><a href="https://github.com/liuzhao1225/codex-account-switcher">Codex Account Switcher repository</a></strong><span>Shared Swift core, macOS and Windows apps, and release history.</span></li>
                 </ul>
               </section>
 
               <div class="article-cta">
-                <p class="eyebrow">Native macOS and Windows workflow</p>
-                <h2>Switch Codex accounts without Terminal setup.</h2>
-                <p>Read the Mac and Windows switching guide or download macOS and Windows builds from the same latest Release.</p>
-                <div class="download-actions">
-                  <a class="button" href="../switch-multiple-codex-accounts/">Read switching guide</a>
-                  <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">Download free for Mac</a>
-                  <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download free for Windows</a>
+                <p class="eyebrow">Native macOS &amp; Windows app</p>
+                <h2>Skip the sign-out loop</h2>
+                <p>Read the setup guide or grab the macOS DMG or Windows EXE directly.</p>
+                <div class="download-actions" data-platform-actions>
+                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">Download for Mac</a>
+                  <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download for Windows</a>
+                  <a class="button button-secondary" href="../switch-multiple-codex-accounts/">Read setup guide</a>
                 </div>
               </div>
             </div>
@@ -232,14 +232,15 @@
             <aside class="article-aside" aria-label="On this page">
               <strong>On this page</strong>
               <nav>
-                <a href="#definition">Definition</a>
-                <a href="#terms">Key terms</a>
+                <a href="#definition">What it means</a>
+                <a href="#terms">Key concepts</a>
                 <a href="#official-support">Official support</a>
-                <a href="#workspace">Accounts and workspaces</a><a href="#authentication">Authentication</a>
-                <a href="#methods">Multiple-account methods</a>
-                <a href="#product">Official project</a>
-                <a href="#safe-use">Safe use</a>
-                <a href="#sources">Sources</a>
+                <a href="#workspace">Accounts &amp; workspaces</a>
+                <a href="#authentication">Local auth</a>
+                <a href="#methods">Comparison</a>
+                <a href="#product">About this project</a>
+                <a href="#safe-use">Safety habits</a>
+                <a href="#sources">References</a>
               </nav>
             </aside>
           </div>

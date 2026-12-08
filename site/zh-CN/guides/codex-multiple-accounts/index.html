@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Mac 与 Windows 如何切换 Codex 多账号？安装与排错指南</title>
-    <meta name="description" content="Mac 与 Windows Codex 多账号切换指南：下载安装、浏览器添加账号、查看每周与 5 小时用量，处理 auth.json 缺失、额度感叹号和运行时查找错误。">
+    <title>Mac 与 Windows 切换 Codex 多账号：安装与排错指南</title>
+    <meta name="description" content="在 Mac 和 Windows 上安装 Codex Account Switcher、通过浏览器添加账号、查看每周与 5 小时用量，以及 auth.json 缺失、额度感叹号和运行时报错的排查方法。">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="author" content="刘朝 Zhao Liu (liuzhao1225)">
     <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
@@ -21,18 +21,18 @@
     <meta property="og:site_name" content="Codex Account Switcher">
     <meta property="og:locale" content="zh_CN">
     <meta property="og:locale:alternate" content="en_US">
-    <meta property="og:title" content="Mac 与 Windows 如何切换 Codex 多账号？安装与排错指南">
-    <meta property="og:description" content="Mac 与 Windows Codex 多账号切换指南：下载安装、浏览器添加账号、查看每周与 5 小时用量，处理 auth.json 缺失、额度感叹号和运行时查找错误。">
+    <meta property="og:title" content="Mac 与 Windows 切换 Codex 多账号：安装与排错指南">
+    <meta property="og:description" content="在 Mac 和 Windows 上安装 Codex Account Switcher、通过浏览器添加账号、查看每周与 5 小时用量，以及常见报错的排查方法。">
     <meta property="og:url" content="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/">
     <meta property="og:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
     <meta property="og:image:width" content="1774">
     <meta property="og:image:height" content="887">
-    <meta property="og:image:alt" content="Codex Account Switcher 在 macOS 上显示多个 Codex 账号及其每周用量">
+    <meta property="og:image:alt" content="Codex Account Switcher 在 macOS 上展示多个 Codex 账号与每周用量">
     <meta property="article:published_time" content="2026-08-26">
     <meta property="article:modified_time" content="2026-12-08">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Mac 与 Windows 如何切换 Codex 多账号？安装与排错指南">
-    <meta name="twitter:description" content="Mac 与 Windows Codex 多账号切换指南：下载安装、浏览器添加账号、查看每周与 5 小时用量，处理 auth.json 缺失、额度感叹号和运行时查找错误。">
+    <meta name="twitter:title" content="Mac 与 Windows 切换 Codex 多账号：安装与排错指南">
+    <meta name="twitter:description" content="在 Mac 和 Windows 上安装 Codex Account Switcher、通过浏览器添加账号、查看每周与 5 小时用量，以及常见报错的排查方法。">
     <meta name="twitter:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
 
     <link rel="dns-prefetch" href="https://github.com">
@@ -46,8 +46,8 @@
           {
             "@type": "TechArticle",
             "@id": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/#article",
-            "headline": "Mac 与 Windows 如何切换 Codex 多账号？安装与排错指南",
-            "description": "Mac 与 Windows Codex 多账号切换指南：下载安装、浏览器添加账号、查看每周与 5 小时用量，处理 auth.json 缺失、额度感叹号和运行时查找错误。",
+            "headline": "Mac 与 Windows 切换 Codex 多账号：安装与排错指南",
+            "description": "在 Mac 和 Windows 上安装 Codex Account Switcher、通过浏览器添加账号、查看每周与 5 小时用量，以及常见报错的排查方法。",
             "url": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/",
             "mainEntityOfPage": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/",
             "datePublished": "2026-08-26",
@@ -79,29 +79,29 @@
             "@type": "HowTo",
             "@id": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/#howto",
             "name": "如何在 Mac 与 Windows 上切换多个 Codex 账号",
-            "description": "安装 Mac 或 Windows 原生应用，通过浏览器添加账号、比较用量，再选择并确认当前账号。",
+            "description": "安装 Mac 或 Windows 原生应用，通过浏览器添加账号、查看额度，再选定目标账号并确认切换。",
             "inLanguage": "zh-CN",
             "tool": {"@type": "HowToTool", "name": "Codex Account Switcher macOS 与 Windows 应用"},
             "step": [
               {
                 "@type": "HowToStep",
                 "position": 1,
-                "name": "一次添加每个获准使用的 Codex 账号",
-                "text": "在管理账号中选择登记当前登录账号，保存当前身份。通过添加账号和浏览器登录添加其他获准使用的账号。",
+                "name": "把常用 Codex 账号添加进来",
+                "text": "在管理账号中点“登记当前登录账号”保存当前身份，再点“添加账号”通过浏览器登录把其他账号存进列表。",
                 "url": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/#add-accounts"
               },
               {
                 "@type": "HowToStep",
                 "position": 2,
-                "name": "比较 Codex 用量",
-                "text": "打开应用，查看当前账号、每周剩余百分比、重置时间，以及服务提供时可选的精确 300 分钟窗口。",
+                "name": "查看各账号剩余额度",
+                "text": "打开应用查看当前生效账号、每周剩余百分比与重置时间，也可以在设置中开启服务端返回的精确 300 分钟窗口。",
                 "url": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/#usage"
               },
               {
                 "@type": "HowToStep",
                 "position": 3,
-                "name": "选择并确认当前账号",
-                "text": "选择已保存账号，阅读 Desktop 与 CLI 影响说明并确认。应用会完成切换、验证并重新打开 Codex Desktop。",
+                "name": "点选目标账号并确认切换",
+                "text": "选中目标账号，看一眼 Desktop 与 CLI 影响提示后确认。应用会自动关闭、替换、核对身份并重新打开 Codex Desktop。",
                 "url": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/#switch"
               }
             ]
@@ -150,22 +150,22 @@
         <header class="article-hero">
           <div class="article-shell">
             <nav class="breadcrumbs" aria-label="面包屑导航">
-              <a href="../../../zh-CN/">Codex Account Switcher</a><span>/</span><span>多账号切换</span>
+              <a href="../../../zh-CN/">Codex Account Switcher</a><span>/</span><span>使用指南</span>
             </nav>
-            <p class="eyebrow">Mac 与 Windows 用户指南</p>
-            <h1>在 Mac 与 Windows 上切换 Codex 多账号</h1>
-            <p class="article-lede">下载对应平台的原生应用，通过浏览器添加获准使用的账号，再选择并确认。本文覆盖安装、用量查询、更新和常见错误处理。</p>
-            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · 更新于 2026 年 12 月 8 日 · macOS 14+、Apple Silicon；Windows 10/11 x64</p>
+            <p class="eyebrow">Mac 与 Windows 使用指南</p>
+            <h1>在 Mac 和 Windows 上切换 Codex 多账号</h1>
+            <p class="article-lede">从下载安装、浏览器添加账号、查看额度，到常见报错的排查都在这一页里。</p>
+            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">刘朝 Zhao Liu (liuzhao1225)</a> · 更新于 2026 年 12 月 8 日 · macOS 14+ (Apple Silicon) / Windows 10/11 x64</p>
             <nav class="quick-triage" aria-label="快捷入口">
               <a class="triage-chip" href="#install-macos">Mac 安装</a>
               <a class="triage-chip" href="#install-windows">Windows 与 SmartScreen</a>
               <a class="triage-chip" href="#add-accounts">添加账号</a>
               <a class="triage-chip" href="#usage">每周与 5 小时用量</a>
               <a class="triage-chip" href="#cli">Desktop 与 CLI 区别</a>
-              <a class="triage-chip" href="#troubleshooting">常见错误排错</a>
+              <a class="triage-chip" href="#troubleshooting">常见报错排查</a>
             </nav>
             <figure class="article-visual">
-              <img src="../../../assets/product-hero.zh-CN.webp" width="1774" height="887" fetchpriority="high" decoding="sync" alt="Codex Account Switcher 菜单显示三个虚构本地账号、每周用量进度与重置时间">
+              <img src="../../../assets/product-hero.zh-CN.webp" width="1774" height="887" fetchpriority="high" decoding="sync" alt="Codex Account Switcher 菜单显示三个示例账号、每周用量与重置时间">
             </figure>
           </div>
         </header>
@@ -174,112 +174,111 @@
           <div class="article-shell article-layout">
             <div class="article-main">
               <section id="overview">
-                <h2>为什么 Codex 多账号使用容易变得繁琐</h2>
-                <p>很多人把个人事务、公司工作区和获准使用的客户项目放在不同 ChatGPT 账号中。Codex Desktop 没有内置账号切换入口，更换身份时可能需要退出登录、打开浏览器、重新认证，再确认当前账号。</p>
-                <p>Codex Account Switcher 让每个已保存账号在电脑上保持可用。应用会标出当前账号，也可以在选择前查看每周用量。</p>
+                <h2>为什么需要单独的切换工具</h2>
+                <p>很多人手头同时有个人号、公司号或客户项目号。因为 Codex Desktop 自身还没有账号切换入口，每次换号都得退出、跳浏览器重新登录，还得再确认一遍是不是切对了。</p>
+                <p>Codex Account Switcher 把你保存过的账号都留在本地菜单里，当前哪个生效、每个还剩多少额度一目了然，换号时点一下确认就行。</p>
                 <div class="article-callout">
-                  <p><strong>请只使用你本人拥有或获准访问的账号。</strong>应用提供本地账号选择流程，不会改变 OpenAI 账号权限、账单、工作区策略或用量限制。</p>
+                  <p><strong>使用前提：</strong>请只添加你自己拥有或有权访问的账号。这个工具只管理本机登录凭证，不会改变 OpenAI 的账号权限、账单、工作区策略或用量上限。</p>
                 </div>
               </section>
 
               <section id="official-context">
-                <h2>OpenAI 当前支持范围</h2>
-                <p><a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI 官方文档说明账号切换目前用于 ChatGPT 网页版</a>，并明确说明该功能尚不支持 Codex desktop。Codex Desktop 用户因此需要重复认证、手动管理不同本地配置，或使用独立切换器。</p>
-                <p><a href="../codex-account/">有一手来源的 Codex Account 指南</a>解释账号身份、<code>CODEX_HOME</code>、<code>auth.json</code>、Desktop 会话与 CLI 会话的关系。<a href="../../about/">官方项目资料页</a>记录本应用、作者和唯一官方仓库。</p>
+                <h2>OpenAI 官方目前支持到哪一步</h2>
+                <p><a href="https://help.openai.com/en/articles/20001068-use-multiple-accounts-with-account-switching">OpenAI 官方帮助文档</a>目前只为 ChatGPT 网页版提供了账号切换，并注明尚不支持 Codex Desktop。在官方补齐之前，Desktop 用户要么每次重登，要么自己折腾多个配置目录，要么用这类桌面切换工具。</p>
+                <p>想进一步了解账号、<code>CODEX_HOME</code>、<code>auth.json</code> 以及 Desktop 和 CLI 会话之间的关系，可以看 <a href="../codex-account/">Codex 账号原理说明</a>；项目源码与发行信息在 <a href="../../about/">关于页面</a>。</p>
               </section>
 
               <section id="requirements">
-                <h2>在 Mac 或 Windows 上安装 Codex Account Switcher</h2>
-                <p>只使用本人拥有或获准使用的账号。两端均需要可用的 Codex 运行时，并与 Codex Desktop 使用同一个活动 Codex 目录。</p>
-                <h3 id="install-macos">Mac：macOS 14+ 与 Apple Silicon</h3>
-                <p>下载<a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">已签名并通过 Apple 公证的 DMG</a>，打开后把 Codex Account Switcher 拖入“应用程序”。启动后从菜单栏图标进入。当前发布的 Mac 安装包适用于 Apple Silicon。</p>
-                <h3 id="install-windows">Windows：Windows 10/11 x64</h3>
-                <p>下载 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Codex-Account-Switcher-windows-x64.exe</a>，放入准备长期保留的文件夹后运行。免安装 EXE 已包含 .NET 和 Swift 运行时，无需另装开发 SDK。由于当前 EXE 尚未进行代码签名，首次运行如遇 Windows SmartScreen 提示，点击<strong>“更多信息 → 仍要运行”</strong>即可（发布页提供 SHA-256 校验文件）。</p>
-                <p>原生窗口显示账号列表。点击标题栏关闭按钮会隐藏窗口；左键点击系统托盘图标可重新打开，右键选择“退出”才会结束应用。详见<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/windows/README.md">Windows 界面与打包说明</a>。</p>
+                <h2>安装方法</h2>
+                <p>两端的共同前提：本机已经有可用的 Codex 运行环境，并且切换器与 Codex Desktop 使用同一个 Codex 目录（默认即可，除非你手动改过 <code>CODEX_HOME</code>）。</p>
+                <h3 id="install-macos">macOS（macOS 14+，Apple Silicon）</h3>
+                <p>下载 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">签名并公证的 DMG</a>，打开后把 Codex Account Switcher 拖进“应用程序”即可。启动后它会常驻在顶部菜单栏里。</p>
+                <h3 id="install-windows">Windows（Windows 10/11 x64）</h3>
+                <p>下载 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Codex-Account-Switcher-windows-x64.exe</a>，放进一个固定文件夹里直接双击运行。单文件 EXE 已经打包好 .NET 和 Swift 运行时，不用额外装任何 SDK。因为目前没有购买 Windows 代码签名证书，首次启动可能会弹 SmartScreen 提示，点<strong>“更多信息 → 仍要运行”</strong>即可（Release 页同时提供 SHA-256 校验值供核对）。</p>
+                <p>点窗口右上角的关闭按钮会把窗口收进系统托盘；左键点托盘图标可重新呼出，右键点“退出”才会完全关闭。打包细节见 <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/windows/README.md">windows/README.md</a>。</p>
               </section>
 
               <section id="add-accounts">
-                <h2>第一步：一次保存每个 Codex 账号</h2>
-                <h3>保存 Codex 当前正在使用的账号</h3>
-                <p>打开<strong>管理账号</strong>，选择<strong>登记当前登录账号</strong>，保存 Codex 当前使用的登录身份。应用会关联已有账号，或创建本地账号配置。</p>
-                <h3>添加另一个个人、工作或客户账号</h3>
-                <p>选择<strong>添加账号</strong>并完成浏览器登录。应用会把账号保存在独立的本地配置中，并根据登录身份生成显示名称。授权期间，当前账号保持不变。</p>
-                <p>对每个获准使用的身份重复这一过程。账号列表会把所有已保存账号放在一起，并标记当前账号。</p>
+                <h2>第一步：把账号添加进来</h2>
+                <h3>保留当前已登录的账号</h3>
+                <p>首次打开应用时，如果本机 Codex 已经登录过，打开<strong>管理账号</strong>点<strong>登记当前登录账号</strong>就能直接存进列表，不用重新走一遍网页登录。</p>
+                <h3>添加其他个人、工作或客户账号</h3>
+                <p>点<strong>添加账号</strong>，按浏览器提示完成登录即可。新账号会保存在独立的本地配置里，添加过程不会打断你当前正在用的账号。</p>
+                <p>把平时要用的账号都加完后，列表里会全部列出来，并高亮标出当前生效的那一个；你也可以顺手给每个号改个好认的备注名。</p>
               </section>
 
               <section id="usage">
-                <h2>第二步：比较 Codex 用量</h2>
-                <p>开始长时间 Codex 任务前打开应用。每个账号行都会显示每周剩余百分比与对应重置时间；也可以在设置中开启服务端提供的精确 300 分钟（5 小时）窗口，该用量行默认关闭。成功获取的用量会缓存在本地，刷新过程中继续显示，拿到新数据后再更新。</p>
-                <p>这些信息帮助你在切换前做决定。应用不会推荐账号，也不会自动轮换配置；最终选择始终由你完成。</p>
+                <h2>第二步：看清剩余额度</h2>
+                <p>开跑长任务前打开列表扫一眼：每个账号都会显示每周剩余百分比和重置时间。如果想看 5 小时短窗口，可以在设置里勾选开启（默认关闭，仅在服务端返回精确 300 分钟窗口时显示）。刷新期间会继续显示上次成功拿到的缓存数据，避免界面闪白。</p>
+                <p>额度只是给你做参考的。应用不会替你选号，也不会因为某个号额度快满了就擅自切走。</p>
               </section>
 
               <section id="switch">
-                <h2>第三步：切换当前 Codex 账号</h2>
+                <h2>第三步：切换当前账号</h2>
                 <ol>
-                  <li>选择一个当前没有高亮的已保存账号。</li>
-                  <li>阅读确认页面中关于 Codex Desktop 与 CLI 的影响说明。</li>
-                  <li>完成或停止 Desktop 中正在运行的任务，再确认切换。如果 Codex 弹出退出对话框，请完成确认。</li>
-                  <li>应用依次保存当前配置、激活所选认证、验证所选身份，并重新打开 Codex Desktop。</li>
+                  <li>在列表里点选你想切过去的目标账号。</li>
+                  <li>确认弹窗里会提醒 Desktop 与 CLI 的行为变化，确认无误后点切换。</li>
+                  <li>如果 Codex Desktop 里还有没跑完的任务，建议先等它停下来；若 Desktop 弹出退出确认框，顺手点确认即可。</li>
+                  <li>应用会按顺序保存当前凭证、写入目标凭证、核对身份是否生效，再重新打开 Codex Desktop。</li>
                 </ol>
-                <p>整个操作按明确顺序执行。目标验证或 registry 提交在激活后失败时，应用会恢复刚保存的原凭证并继续显示原始错误；其他失败会停在对应阶段。</p>
+                <p>切换过程严格按步骤顺序执行。如果写入后发现身份校验或注册表提交失败，应用会自动把刚备份好的原凭证恢复回去，并把原始报错展示给你看。</p>
               </section>
 
               <section id="cli">
-                <h2>Codex Desktop 与 CLI 会发生什么</h2>
-                <p><strong>Codex Desktop 会在确认切换后关闭并重新打开。</strong>Desktop 中正在运行的任务可能在交接时停止，因此建议在开始重要工作前完成切换。</p>
-                <p><strong>已经运行的 Codex CLI 进程会保留此前加载的状态。</strong>切换器不会终止它们。需要让终端使用新账号时，请启动一个新的 Codex CLI 进程。</p>
-                <p><strong>共享的本地 Codex 历史记录和配置会保留在原处。</strong>切换器更换当前认证，不移动或修复 Codex 历史数据库。可查看<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/docs/system-design.md#21-goals">共享历史记录设计</a>与<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/SwitchService.swift">切换实现</a>。</p>
+                <h2>切换后，Codex Desktop 和 CLI 各自会怎样</h2>
+                <p><strong>Codex Desktop 会关闭并重启。</strong>正在跑的 Desktop 任务可能会中断，所以最好趁空闲时切换。</p>
+                <p><strong>已经打开的 Codex CLI 进程不受影响。</strong>切换器不会去杀你的终端进程，它们会继续沿用启动时的身份。想在终端里用新账号，重新开一个 Codex CLI 即可。</p>
+                <p><strong>本地共享的 Codex 历史记录和配置留在原处。</strong>切换器只替换认证凭证，不动历史数据库。具体设计见 <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/docs/system-design.md#21-goals">system-design.md</a> 和 <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/SwitchService.swift">SwitchService.swift</a>。</p>
               </section>
 
               <section id="privacy">
-                <h2>Codex 账号文件保存在哪里</h2>
-                <p>Codex 从活动 <code>CODEX_HOME</code> 内的 <code>auth.json</code> 读取文件型凭据。未自定义目录时，macOS 通常为 <code>~/.codex/auth.json</code>，Windows 为 <code>%USERPROFILE%\.codex\auth.json</code>。Desktop 与切换器需要使用同一个活动目录。</p>
-                <p>切换器保存的账号配置位于 macOS 的 <code>~/Library/Application Support/Codex Account Switcher/</code> 或 Windows 的 <code>%LOCALAPPDATA%\Codex Account Switcher\</code>。凭据采用仅当前用户可访问的文件权限或 Windows ACL。详见<a href="../../privacy/">隐私与删除说明</a>和<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/AccountStore.swift">存储实现</a>。</p>
+                <h2>凭证文件存在电脑哪里</h2>
+                <p>Codex 会从活动 <code>CODEX_HOME</code> 里的 <code>auth.json</code> 读取登录凭证。没改过环境变量时，macOS 默认在 <code>~/.codex/auth.json</code>，Windows 默认在 <code>%USERPROFILE%\.codex\auth.json</code>。</p>
+                <p>切换器自己保存的账号目录在 macOS 上是 <code>~/Library/Application Support/Codex Account Switcher/</code>，在 Windows 上是 <code>%LOCALAPPDATA%\Codex Account Switcher\</code>，均设置了仅当前用户可访问的权限（Unix 权限位 / Windows ACL）。想彻底删掉或了解细节，可以看 <a href="../../privacy/">隐私说明</a> 或直接翻 <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/AccountStore.swift">AccountStore.swift</a>。</p>
               </section>
 
               <section id="updates">
-                <h2>Mac 和 Windows 如何更新版本</h2>
-                <p>两端使用统一版本号与<a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">同一个最新 Release</a>。macOS 通过 Sparkle 下载并安装更新；Windows 支持应用内校验签名更新源并自动完成 EXE 替换与重启（仅在只读目录中回退打开下载页）。账号数据目录与 EXE 分开保存。</p>
-                <p>发布页同时提供两个安装包的 SHA-256 校验文件，详见<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/docs/platform-releases.md">发布与更新机制</a>。</p>
+                <h2>怎么升级版本</h2>
+                <p>macOS 和 Windows 同步发版，都在 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">同一个 GitHub Release</a>。macOS 通过 Sparkle 自动检查和安装更新；Windows 支持在应用内校验签名更新源，自动替换 EXE 并重启（如果 EXE 放在无写权限的只读目录，会自动回退到打开下载页）。你的账号数据目录和 EXE 是分开存放的，升级不会丢账号。</p>
+                <p>每个版本都会附上两端的 SHA-256 校验文件，具体发版流程见 <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/docs/platform-releases.md">platform-releases.md</a>。</p>
               </section>
 
               <section id="troubleshooting">
-                <h2>Codex 多账号切换的常见错误</h2>
+                <h2>常见报错排查</h2>
                 <h3 id="missing-auth">“登记当前登录账号”提示找不到 auth.json</h3>
-                <p>该操作读取活动 Codex 目录中已有的文件型登录凭据。先完成 Codex 登录，并确认 Desktop 与切换器使用同一个目录。需要通过浏览器创建已保存账号时，可使用“添加账号”。使用自定义 <code>CODEX_HOME</code> 时应核对目录，详见<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/AccountStore.swift">登记实现</a>。</p>
-                <h3 id="usage-warning">额度百分比旁为什么有感叹号</h3>
-                <p>刷新失败时，应用会继续显示上一次成功获取的用量，因此显示值可能已过期。将指针停在警告图标上查看错误，再根据提示区分登录、运行时和网络问题。详见<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/Models.swift">用量状态</a>与<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/CodexAccountSwitcher/AccountRow.swift">Mac 警告显示实现</a>。</p>
-                <h3 id="missing-five-hour">为什么没有显示 5 小时用量</h3>
-                <p>先在设置中开启 5 小时用量。只有 Codex 服务端提供精确 300 分钟窗口时才会显示该行；每周用量是独立数据。详见<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/WeeklyUsageNormalizer.swift">窗口识别实现</a>。</p>
-                <h3 id="runtime-not-found">更新 Codex Desktop 后提示找不到运行时</h3>
-                <p>先核对切换器版本和完整错误，再使用<a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">最新发布版本</a>。运行时查找已覆盖 Mac 新旧内置路径；Windows 会在交接时重新查找 Desktop 安装位置。仍无法识别时，通过<a href="../../contact/">支持渠道</a>提供系统版本、Desktop 版本和错误信息。</p>
-                <h3 id="switch-stage">切换停在某一步，Desktop 没有重新打开</h3>
-                <p>先查看界面报告的失败阶段，并处理 Codex 正常退出对话框。发生凭据或身份不一致时，先核对 Codex 中的账号，再登记当前登录。<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/SwitchService.swift">顺序交接实现</a>会在错误处停止；反馈时记录可见阶段，并隐去凭据文件内容。</p>
+                <p>这个按钮会去读取活动 Codex 目录里的 <code>auth.json</code>。先确认你已经在 Codex 里完成登录，且 Desktop 和切换器用的是同一个 <code>CODEX_HOME</code>；如果本来就没登录过，直接点“添加账号”走浏览器登录就行。参考代码：<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/AccountStore.swift">AccountStore.swift</a>。</p>
+                <h3 id="usage-warning">额度旁边出现黄色感叹号</h3>
+                <p>说明最近一次刷新没成功，当前看到的百分比还是上次缓存的旧值。把鼠标悬停在感叹号上就能看到具体报错，按提示区分是登录过期、找不到运行时还是网络超时。参考代码：<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/Models.swift">Models.swift</a>、<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/CodexAccountSwitcher/AccountRow.swift">AccountRow.swift</a>。</p>
+                <h3 id="missing-five-hour">列表里没有 5 小时用量</h3>
+                <p>先去设置里确认已经勾选“显示 5 小时用量”。另外，这一行只在服务端明确返回精确 300 分钟窗口时才展示，并不是所有账号或时段都会返回。参考代码：<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/WeeklyUsageNormalizer.swift">WeeklyUsageNormalizer.swift</a>。</p>
+                <h3 id="runtime-not-found">更新完 Codex Desktop 后提示找不到运行时</h3>
+                <p>先确认切换器已经更新到 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">最新版本</a>。Mac 版已兼容新旧 Codex 内置路径，Windows 版也会在交接时重新查找安装位置。如果升级后依然找不到，欢迎通过 <a href="../../contact/">反馈渠道</a> 附上你的系统版本、Codex Desktop 版本和完整报错。</p>
+                <h3 id="switch-stage">切换中途停住，Codex Desktop 没有重新打开</h3>
+                <p>先看界面提示停在了哪一步，检查桌面是不是有被遮住的 Codex 退出确认弹窗。如果提示凭证与身份不匹配，可以先在 Codex 里确认当前登录态，再点一次“登记当前登录账号”。提 Issue 时把报错阶段贴出来就行，切记不要附上任何凭证文件。参考代码：<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/Sources/SwitcherCore/SwitchService.swift">SwitchService.swift</a>。</p>
               </section>
 
               <section id="choice">
-                <h2>选择适合你的多账号方式</h2>
-                <p>当一个 Codex Desktop 实例需要在某个时刻使用一个明确身份时，原生账号切换器会很合适。如果需要让多个 Codex 进程同时使用不同账号，分别设置 <code>CODEX_HOME</code> 或使用隔离的应用环境可能更适合。</p>
-                <p>Codex Account Switcher 专注于前一种工作流：用量清晰可见、切换由用户手动确认、没有后台账号路由。</p>
+                <h2>几种多账号方案怎么选</h2>
+                <p>如果你平时只开一个 Codex Desktop，需要经常在不同账号之间切来切去，用这个切换器最省事；如果你需要同一时间跑多个互不干扰的终端 CLI 进程，分别配 <code>CODEX_HOME</code> 会更合适。</p>
                 <div class="fact-table-wrap">
                   <table class="fact-table">
-                    <thead><tr><th scope="col">方式</th><th scope="col">首次设置</th><th scope="col">日常操作</th><th scope="col">适合场景</th></tr></thead>
+                    <thead><tr><th scope="col">方式</th><th scope="col">首次配置</th><th scope="col">日常切换</th><th scope="col">适合谁</th></tr></thead>
                     <tbody>
-                      <tr><th scope="row">手动退出并重新登录</th><td>使用标准 Codex 与浏览器认证</td><td>退出、重新认证，再核对当前身份</td><td>偶尔更换账号</td></tr>
-                      <tr><th scope="row">分别设置 <code>CODEX_HOME</code></th><td>使用终端命令和环境配置</td><td>用指定配置目录启动 Codex</td><td>需要隔离 CLI 环境的技术用户</td></tr>
-                      <tr><th scope="row">Codex Account Switcher</th><td>下载 DMG 或 EXE，通过浏览器一次添加每个账号</td><td>在应用中选择账号并确认</td><td>同一时刻使用一个 Codex Desktop 身份的 Mac 与 Windows 用户</td></tr>
+                      <tr><th scope="row">手动退出重登</th><td>无需额外工具</td><td>退出、跳浏览器重新登录</td><td>偶尔才换一次号的人</td></tr>
+                      <tr><th scope="row">多个 <code>CODEX_HOME</code></th><td>终端配环境变量与目录</td><td>按目录分别启动 CLI</td><td>需要同时并行多个 CLI 账号的开发者</td></tr>
+                      <tr><th scope="row">Codex Account Switcher</th><td>下载 DMG/EXE，浏览器登录添加一次</td><td>在菜单里点选并确认</td><td>在 Mac / Windows 上常用 Codex Desktop 的多账号用户</td></tr>
                     </tbody>
                   </table>
                 </div>
               </section>
 
               <div class="article-cta">
-                <p class="eyebrow">macOS 与 Windows 原生开源工具</p>
-                <h2>让每个获准使用的 Codex 账号始终一步直达。</h2>
-                <p>下载 Apple Silicon DMG 或 Windows x64 EXE，也可在 GitHub 查看源码与产品设计文档。</p>
+                <p class="eyebrow">MIT 开源 · macOS &amp; Windows</p>
+                <h2>准备好了？直接下载开用</h2>
+                <p>从同一个 GitHub Release 下载 macOS DMG 或 Windows EXE，也可以先翻翻源码。</p>
                 <div class="download-actions" data-platform-actions>
-                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">免费下载 Mac 版</a>
-                  <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">免费下载 Windows 版</a>
+                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">下载 Mac 版</a>
+                  <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">下载 Windows 版</a>
                   <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher">查看源码</a>
                 </div>
               </div>
@@ -290,15 +289,15 @@
               <nav>
                 <a href="#overview">为什么需要</a>
                 <a href="#official-context">官方支持</a>
-                <a href="#requirements">系统要求</a>
+                <a href="#requirements">安装方法</a>
                 <a href="#add-accounts">添加账号</a>
-                <a href="#usage">比较用量</a>
+                <a href="#usage">查看额度</a>
                 <a href="#switch">切换账号</a>
                 <a href="#cli">Desktop 与 CLI</a>
                 <a href="#privacy">本地存储</a>
-                <a href="#updates">版本更新</a>
-                <a href="#troubleshooting">常见错误</a>
-                <a href="#choice">选择工作流</a>
+                <a href="#updates">升级版本</a>
+                <a href="#troubleshooting">常见报错</a>
+                <a href="#choice">方案对比</a>
               </nav>
             </aside>
           </div>
