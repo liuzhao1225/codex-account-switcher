@@ -56,3 +56,36 @@ test("same-language, missing and unsupported language parameters do not redirect
     for (const query of ["", "?lang=fr", `?lang=${current}`]) assert.equal(redirect(html, query), undefined, file);
   }
 });
+
+test("all site pages share unified cache keys, anti-FOUC theme init, and valid relative assets", () => {
+  const siteRoot = path.join(root, "site");
+  const cssVersions = new Set();
+  const jsVersions = new Set();
+
+  for (const file of pages(siteRoot)) {
+    const html = fs.readFileSync(file, "utf8");
+    const cssMatch = html.match(/styles\.css\?v=([^"]+)/);
+    const jsMatch = html.match(/app\.js\?v=([^"]+)/);
+    assert.ok(cssMatch, `Missing styles.css version in ${file}`);
+    assert.ok(jsMatch, `Missing app.js version in ${file}`);
+    cssVersions.add(cssMatch[1]);
+    jsVersions.add(jsMatch[1]);
+
+    const themeIdx = html.indexOf('localStorage.getItem("site-theme")');
+    const cssIdx = html.indexOf("styles.css?v=");
+    assert.ok(themeIdx > 0 && themeIdx < cssIdx, `Anti-FOUC script must precede stylesheet in ${file}`);
+
+    for (const match of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
+      const ref = match[1];
+      if (/^(?:https?:|mailto:|#)/.test(ref)) continue;
+      const clean = ref.split(/[?#]/)[0];
+      if (!clean) continue;
+      const resolved = path.resolve(path.dirname(file), clean);
+      const exists = fs.existsSync(resolved) || fs.existsSync(path.join(resolved, "index.html"));
+      assert.ok(exists, `Broken relative link "${ref}" in ${path.relative(root, file)}`);
+    }
+  }
+
+  assert.equal(cssVersions.size, 1, `Expected 1 unified CSS version, found: ${[...cssVersions].join(", ")}`);
+  assert.equal(jsVersions.size, 1, `Expected 1 unified JS version, found: ${[...jsVersions].join(", ")}`);
+});

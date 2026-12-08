@@ -29,14 +29,16 @@
     <meta property="og:image:height" content="887">
     <meta property="og:image:alt" content="Codex Account Switcher 在 macOS 上显示多个 Codex 账号及其每周用量">
     <meta property="article:published_time" content="2026-08-26">
-    <meta property="article:modified_time" content="2026-09-27">
+    <meta property="article:modified_time" content="2026-12-08">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Mac 与 Windows 如何切换 Codex 多账号？安装与排错指南">
     <meta name="twitter:description" content="Mac 与 Windows Codex 多账号切换指南：下载安装、浏览器添加账号、查看每周与 5 小时用量，处理 auth.json 缺失、额度感叹号和运行时查找错误。">
     <meta name="twitter:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
 
-    <link rel="stylesheet" href="../../../styles.css?v=20260826-nav">
-    <script src="../../../app.js?v=20260927-language" defer></script>
+    <link rel="dns-prefetch" href="https://github.com">
+    <script>try{var t=localStorage.getItem("site-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="../../../styles.css?v=20261208-fast">
+    <script src="../../../app.js?v=20261208-fast" defer></script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -49,7 +51,7 @@
             "url": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/",
             "mainEntityOfPage": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/",
             "datePublished": "2026-08-26",
-            "dateModified": "2026-09-27",
+            "dateModified": "2026-12-08",
             "inLanguage": "zh-CN",
             "image": "https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png",
             "about": {
@@ -122,8 +124,8 @@
       <nav class="nav-shell" aria-label="主要导航">
         <a class="brand" href="../../../zh-CN/" aria-label="Codex Account Switcher 首页">
           <span class="brand-mark" aria-hidden="true">
-            <img class="logo-light" src="../../../assets/account-switcher-logo.png" alt="">
-            <img class="logo-dark" src="../../../assets/account-switcher-logo-white.png" alt="">
+            <img class="logo-light" src="../../../assets/logo-light.webp" width="28" height="28" decoding="async" alt="">
+            <img class="logo-dark" src="../../../assets/logo-dark.webp" width="28" height="28" decoding="async" alt="">
           </span>
           <span class="brand-name brand-name-full">Codex Account Switcher</span>
           <span class="brand-name brand-name-compact" aria-hidden="true">Account Switcher</span>
@@ -136,11 +138,12 @@
         <div class="nav-actions">
           <button class="text-control theme-toggle" type="button" data-theme-toggle aria-label="切换到深色模式"></button>
           <a class="text-control language-link" href="../../../guides/switch-multiple-codex-accounts/" hreflang="en" lang="en" aria-label="查看英文网站" title="English"></a>
-          <a class="github-link" href="https://github.com/liuzhao1225/codex-account-switcher" aria-label="在 GitHub 查看 Codex Account Switcher" title="GitHub"><img src="../../../assets/github.svg" alt=""></a>
-          <a class="button button-small download-link" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest" aria-label="下载 Codex Account Switcher macOS 与 Windows 版" title="下载最新版本"></a>
+          <a class="github-link" href="https://github.com/liuzhao1225/codex-account-switcher" aria-label="在 GitHub 查看 Codex Account Switcher" title="GitHub"><img src="../../../assets/github.svg" width="18" height="18" decoding="async" alt=""></a>
+          <a class="button button-small download-link" data-header-download href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest" aria-label="下载 Codex Account Switcher macOS 与 Windows 版" title="下载最新版本"></a>
         </div>
       </nav>
     </header>
+    <div class="reading-progress" data-reading-progress aria-hidden="true"></div>
 
     <main id="main">
       <article>
@@ -152,10 +155,17 @@
             <p class="eyebrow">Mac 与 Windows 用户指南</p>
             <h1>在 Mac 与 Windows 上切换 Codex 多账号</h1>
             <p class="article-lede">下载对应平台的原生应用，通过浏览器添加获准使用的账号，再选择并确认。本文覆盖安装、用量查询、更新和常见错误处理。</p>
-            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · 更新于 2026 年 9 月 27 日 · macOS 14+、Apple Silicon；Windows 10/11 x64</p>
-            <p>直接查看<a href="#install-macos">Mac 安装</a>、<a href="#install-windows">Windows 安装</a>、<a href="#usage">用量查询</a>或<a href="#troubleshooting">常见错误</a>。下图展示 Mac 界面。</p>
+            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · 更新于 2026 年 12 月 8 日 · macOS 14+、Apple Silicon；Windows 10/11 x64</p>
+            <nav class="quick-triage" aria-label="快捷入口">
+              <a class="triage-chip" href="#install-macos">Mac 安装</a>
+              <a class="triage-chip" href="#install-windows">Windows 与 SmartScreen</a>
+              <a class="triage-chip" href="#add-accounts">添加账号</a>
+              <a class="triage-chip" href="#usage">每周与 5 小时用量</a>
+              <a class="triage-chip" href="#cli">Desktop 与 CLI 区别</a>
+              <a class="triage-chip" href="#troubleshooting">常见错误排错</a>
+            </nav>
             <figure class="article-visual">
-              <img src="../../../assets/product-hero.zh-CN.webp" width="1774" height="887" alt="Codex Account Switcher 菜单显示三个虚构本地账号、每周用量进度与重置时间">
+              <img src="../../../assets/product-hero.zh-CN.webp" width="1774" height="887" fetchpriority="high" decoding="sync" alt="Codex Account Switcher 菜单显示三个虚构本地账号、每周用量进度与重置时间">
             </figure>
           </div>
         </header>
@@ -184,7 +194,7 @@
                 <h3 id="install-macos">Mac：macOS 14+ 与 Apple Silicon</h3>
                 <p>下载<a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">已签名并通过 Apple 公证的 DMG</a>，打开后把 Codex Account Switcher 拖入“应用程序”。启动后从菜单栏图标进入。当前发布的 Mac 安装包适用于 Apple Silicon。</p>
                 <h3 id="install-windows">Windows：Windows 10/11 x64</h3>
-                <p>下载 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Codex-Account-Switcher-windows-x64.exe</a>，放入准备长期保留的文件夹后运行。免安装 EXE 已包含 .NET 和 Swift 运行时，无需另装开发 SDK。当前 Windows EXE 尚未签名。</p>
+                <p>下载 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Codex-Account-Switcher-windows-x64.exe</a>，放入准备长期保留的文件夹后运行。免安装 EXE 已包含 .NET 和 Swift 运行时，无需另装开发 SDK。由于当前 EXE 尚未进行代码签名，首次运行如遇 Windows SmartScreen 提示，点击<strong>“更多信息 → 仍要运行”</strong>即可（发布页提供 SHA-256 校验文件）。</p>
                 <p>原生窗口显示账号列表。点击标题栏关闭按钮会隐藏窗口；左键点击系统托盘图标可重新打开，右键选择“退出”才会结束应用。详见<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/windows/README.md">Windows 界面与打包说明</a>。</p>
               </section>
 
@@ -229,7 +239,7 @@
 
               <section id="updates">
                 <h2>Mac 和 Windows 如何更新版本</h2>
-                <p>两端使用统一版本号与<a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">同一个最新 Release</a>。macOS 通过 Sparkle 下载并安装用户选择的更新。Windows 检查新版本后打开下载页：从托盘菜单退出切换器，替换免安装 EXE，再重新打开。账号数据目录与 EXE 分开保存。</p>
+                <p>两端使用统一版本号与<a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">同一个最新 Release</a>。macOS 通过 Sparkle 下载并安装更新；Windows 支持应用内校验签名更新源并自动完成 EXE 替换与重启（仅在只读目录中回退打开下载页）。账号数据目录与 EXE 分开保存。</p>
                 <p>发布页同时提供两个安装包的 SHA-256 校验文件，详见<a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/docs/platform-releases.md">发布与更新机制</a>。</p>
               </section>
 
@@ -267,9 +277,9 @@
                 <p class="eyebrow">macOS 与 Windows 原生开源工具</p>
                 <h2>让每个获准使用的 Codex 账号始终一步直达。</h2>
                 <p>下载 Apple Silicon DMG 或 Windows x64 EXE，也可在 GitHub 查看源码与产品设计文档。</p>
-                <div class="download-actions">
-                  <a class="button" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">免费下载 Mac 版</a>
-                  <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">免费下载 Windows 版</a>
+                <div class="download-actions" data-platform-actions>
+                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">免费下载 Mac 版</a>
+                  <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">免费下载 Windows 版</a>
                   <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher">查看源码</a>
                 </div>
               </div>
@@ -300,8 +310,8 @@
       <div class="footer-shell">
         <a class="footer-brand" href="../../../zh-CN/">
           <span class="brand-mark" aria-hidden="true">
-            <img class="logo-light" src="../../../assets/account-switcher-logo.png" alt="">
-            <img class="logo-dark" src="../../../assets/account-switcher-logo-white.png" alt="">
+            <img class="logo-light" src="../../../assets/logo-light.webp" width="28" height="28" loading="lazy" decoding="async" alt="">
+            <img class="logo-dark" src="../../../assets/logo-dark.webp" width="28" height="28" loading="lazy" decoding="async" alt="">
           </span>
           <span>Codex Account Switcher</span>
         </a>
@@ -312,9 +322,9 @@
           <a href="../codex-account/">Codex 账号原理</a>
           <a href="https://github.com/liuzhao1225/codex-account-switcher">GitHub</a>
           <a href="https://github.com/liuzhao1225/codex-account-switcher/releases">版本发布</a>
-          <a href="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/privacy/">隐私</a>
-          <a href="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/contact/">联系</a>
-          <a href="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/terms/">使用条款</a>
+          <a href="../../privacy/">隐私</a>
+          <a href="../../contact/">联系</a>
+          <a href="../../terms/">使用条款</a>
         </div>
         <p>独立开源软件，与 OpenAI 没有关联。</p>
       </div>

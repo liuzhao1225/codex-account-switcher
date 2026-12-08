@@ -29,14 +29,16 @@
     <meta property="og:image:height" content="887">
     <meta property="og:image:alt" content="Codex Account Switcher showing multiple Codex profiles and their weekly usage on macOS">
     <meta property="article:published_time" content="2026-08-26">
-    <meta property="article:modified_time" content="2026-09-27">
+    <meta property="article:modified_time" content="2026-12-08">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Switch Codex Accounts on Mac & Windows | Setup Guide">
     <meta name="twitter:description" content="Install Codex Account Switcher on Mac or Windows, add accounts, check weekly and 5-hour usage, and fix missing auth.json or stale-usage warnings.">
     <meta name="twitter:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
 
-    <link rel="stylesheet" href="../../styles.css?v=20260826-nav">
-    <script src="../../app.js?v=20260927-language" defer></script>
+    <link rel="dns-prefetch" href="https://github.com">
+    <script>try{var t=localStorage.getItem("site-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="../../styles.css?v=20261208-fast">
+    <script src="../../app.js?v=20261208-fast" defer></script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -49,7 +51,7 @@
             "url": "https://liuzhao1225.github.io/codex-account-switcher/guides/switch-multiple-codex-accounts/",
             "mainEntityOfPage": "https://liuzhao1225.github.io/codex-account-switcher/guides/switch-multiple-codex-accounts/",
             "datePublished": "2026-08-26",
-            "dateModified": "2026-09-27",
+            "dateModified": "2026-12-08",
             "inLanguage": "en",
             "image": "https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png",
             "about": {
@@ -122,8 +124,8 @@
       <nav class="nav-shell" aria-label="Primary navigation">
         <a class="brand" href="../../" aria-label="Codex Account Switcher home">
           <span class="brand-mark" aria-hidden="true">
-            <img class="logo-light" src="../../assets/account-switcher-logo.png" alt="">
-            <img class="logo-dark" src="../../assets/account-switcher-logo-white.png" alt="">
+            <img class="logo-light" src="../../assets/logo-light.webp" width="28" height="28" decoding="async" alt="">
+            <img class="logo-dark" src="../../assets/logo-dark.webp" width="28" height="28" decoding="async" alt="">
           </span>
           <span class="brand-name brand-name-full">Codex Account Switcher</span>
           <span class="brand-name brand-name-compact" aria-hidden="true">Account Switcher</span>
@@ -136,11 +138,12 @@
         <div class="nav-actions">
           <button class="text-control theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark mode"></button>
           <a class="text-control language-link" href="../../zh-CN/guides/codex-multiple-accounts/" hreflang="zh-CN" lang="zh-CN" aria-label="View the website in Chinese" title="中文"></a>
-          <a class="github-link" href="https://github.com/liuzhao1225/codex-account-switcher" aria-label="View Codex Account Switcher on GitHub" title="GitHub"><img src="../../assets/github.svg" alt=""></a>
-          <a class="button button-small download-link" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest" aria-label="Download Codex Account Switcher for macOS and Windows" title="Download latest release"></a>
+          <a class="github-link" href="https://github.com/liuzhao1225/codex-account-switcher" aria-label="View Codex Account Switcher on GitHub" title="GitHub"><img src="../../assets/github.svg" width="18" height="18" decoding="async" alt=""></a>
+          <a class="button button-small download-link" data-header-download href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest" aria-label="Download Codex Account Switcher for macOS and Windows" title="Download latest release"></a>
         </div>
       </nav>
     </header>
+    <div class="reading-progress" data-reading-progress aria-hidden="true"></div>
 
     <main id="main">
       <article>
@@ -152,10 +155,17 @@
             <p class="eyebrow">Mac and Windows guide</p>
             <h1>Switch Codex accounts on Mac and Windows</h1>
             <p class="article-lede">Download the native app for Mac or Windows, add authorized accounts through browser sign-in, then select and confirm. This guide covers installation, usage limits, updates and common errors.</p>
-            <p class="article-meta">By <a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · Updated September 27, 2026 · macOS 14+ on Apple Silicon; Windows 10/11 x64</p>
-            <p>Jump to <a href="#install-macos">Mac installation</a>, <a href="#install-windows">Windows installation</a>, <a href="#usage">usage limits</a>, or <a href="#troubleshooting">error help</a>. The screenshot below shows the Mac interface.</p>
+            <p class="article-meta">By <a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · Updated December 8, 2026 · macOS 14+ on Apple Silicon; Windows 10/11 x64</p>
+            <nav class="quick-triage" aria-label="Quick guide navigation">
+              <a class="triage-chip" href="#install-macos">Mac install</a>
+              <a class="triage-chip" href="#install-windows">Windows &amp; SmartScreen</a>
+              <a class="triage-chip" href="#add-accounts">Add accounts</a>
+              <a class="triage-chip" href="#usage">Usage &amp; 5h window</a>
+              <a class="triage-chip" href="#cli">Desktop vs CLI</a>
+              <a class="triage-chip" href="#troubleshooting">Error troubleshooting</a>
+            </nav>
             <figure class="article-visual">
-              <img src="../../assets/product-hero.webp" width="1774" height="887" alt="Codex Account Switcher menu showing three fictional local accounts, weekly usage bars, and reset times">
+              <img src="../../assets/product-hero.webp" width="1774" height="887" fetchpriority="high" decoding="sync" alt="Codex Account Switcher menu showing three fictional local accounts, weekly usage bars, and reset times">
             </figure>
           </div>
         </header>
@@ -184,7 +194,7 @@
                 <h3 id="install-macos">Mac: macOS 14+ on Apple Silicon</h3>
                 <p>Download the <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">signed, Apple-notarized DMG</a>, open it and drag Codex Account Switcher into Applications. Launch it and use its menu-bar icon. The published Mac build targets Apple Silicon.</p>
                 <h3 id="install-windows">Windows: Windows 10/11 x64</h3>
-                <p>Download <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Codex-Account-Switcher-windows-x64.exe</a> and run it from a folder you intend to keep. This portable EXE includes its .NET and Swift runtimes; you do not need developer SDKs. The current Windows EXE is unsigned.</p>
+                <p>Download <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Codex-Account-Switcher-windows-x64.exe</a> and run it from a folder you intend to keep. This portable EXE includes its .NET and Swift runtimes; you do not need developer SDKs. Because the EXE is unsigned, Windows SmartScreen may show a first-run prompt — click <strong>More info → Run anyway</strong> (you can verify its SHA-256 checksum on the release page).</p>
                 <p>The native window shows your accounts. Closing its title bar hides it; left-click the system-tray icon to reopen it. Right-click the tray icon and choose Quit to exit. See the <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/windows/README.md">Windows interface and packaging record</a>.</p>
               </section>
 
@@ -229,7 +239,7 @@
 
               <section id="updates">
                 <h2>How to update on Mac and Windows</h2>
-                <p>Both platforms use one version and <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">one latest Release</a>. macOS uses Sparkle to download and install a chosen update. Windows checks for updates and opens the download page: quit Switcher from its tray menu, replace the portable EXE, then reopen it. The account data directory is separate from the EXE.</p>
+                <p>Both platforms use one version and <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">one latest Release</a>. macOS uses Sparkle to download and install updates. Windows verifies signed update feeds in-app and automatically swaps and restarts the portable EXE (falling back to the download page only when placed in a read-only folder). The account data directory stays separate from the EXE.</p>
                 <p>Release assets include SHA-256 checksum files for both downloads. See <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/docs/platform-releases.md">release and update behavior</a>.</p>
               </section>
 
@@ -267,9 +277,9 @@
                 <p class="eyebrow">Open source for macOS and Windows</p>
                 <h2>Keep every authorized Codex account within reach.</h2>
                 <p>Download the macOS DMG or portable Windows EXE from the same release, or inspect the shared core and native interfaces on GitHub.</p>
-                <div class="download-actions">
-                  <a class="button" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">Download free for Mac</a>
-                  <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download free for Windows</a>
+                <div class="download-actions" data-platform-actions>
+                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">Download free for Mac</a>
+                  <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download free for Windows</a>
                   <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher">View source</a>
                 </div>
               </div>
@@ -300,8 +310,8 @@
       <div class="footer-shell">
         <a class="footer-brand" href="../../">
           <span class="brand-mark" aria-hidden="true">
-            <img class="logo-light" src="../../assets/account-switcher-logo.png" alt="">
-            <img class="logo-dark" src="../../assets/account-switcher-logo-white.png" alt="">
+            <img class="logo-light" src="../../assets/logo-light.webp" width="28" height="28" loading="lazy" decoding="async" alt="">
+            <img class="logo-dark" src="../../assets/logo-dark.webp" width="28" height="28" loading="lazy" decoding="async" alt="">
           </span>
           <span>Codex Account Switcher</span>
         </a>
@@ -312,9 +322,9 @@
           <a href="../codex-account/">Codex account reference</a>
           <a href="https://github.com/liuzhao1225/codex-account-switcher">GitHub</a>
           <a href="https://github.com/liuzhao1225/codex-account-switcher/releases">Releases</a>
-          <a href="https://liuzhao1225.github.io/codex-account-switcher/privacy/">Privacy</a>
-          <a href="https://liuzhao1225.github.io/codex-account-switcher/contact/">Contact</a>
-          <a href="https://liuzhao1225.github.io/codex-account-switcher/terms/">Terms</a>
+          <a href="../../privacy/">Privacy</a>
+          <a href="../../contact/">Contact</a>
+          <a href="../../terms/">Terms</a>
         </div>
         <p>Independent open-source software. Not affiliated with OpenAI.</p>
       </div>
