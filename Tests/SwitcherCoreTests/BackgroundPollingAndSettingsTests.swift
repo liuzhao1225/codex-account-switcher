@@ -78,11 +78,11 @@ struct BackgroundPollingAndSettingsTests {
         }
         try fixture.writeActiveCredential()
 
-        // Enable auto-reset first, then put the 10-minute checkpoint ~0.35s ahead so setup finishes before the deadline.
+        // Enable auto-reset first, then put the 10-minute checkpoint ~2s ahead so setup finishes before the deadline.
         await fixture.model.start()
         await fixture.model.setAutoResetEnabled(true)
         await fixture.model.waitForWeeklyUsageRefresh()
-        let checkpointAt = Date().addingTimeInterval(0.35)
+        let checkpointAt = Date().addingTimeInterval(2.0)
         await fixture.client.setResetExpiry(checkpointAt.addingTimeInterval(600))
         await fixture.model.startBackgroundUsageRefresh(every: .seconds(60))
         await fixture.model.waitForWeeklyUsageRefresh()
@@ -95,7 +95,7 @@ struct BackgroundPollingAndSettingsTests {
         await fixture.client.waitForReadStart(count: readsBeforeBusyWindow + 1)
 
         // Wait past the checkpoint deadline while the refresh is still blocked.
-        let waitSeconds = max(0.10, checkpointAt.timeIntervalSinceNow + 0.10)
+        let waitSeconds = max(0.25, checkpointAt.timeIntervalSinceNow + 0.25)
         try await Task.sleep(for: .seconds(waitSeconds))
         #expect(await fixture.client.consumeCalls == 0)
 
