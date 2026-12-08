@@ -147,6 +147,18 @@ private let fixtureExecutable: String? = {
             fflush(stderr);
             return 1;
         }
+        if (strcmp(scenario, "stderr-after-eof") == 0) {
+            fclose(stdout);
+            usleep(30000);
+            fputs("late stderr error\n", stderr);
+            fflush(stderr);
+            return 1;
+        }
+        if (strcmp(scenario, "stderr-hang") == 0) {
+            fclose(stdout);
+            sleep(5);
+            return 1;
+        }
 
         char *line = NULL;
         size_t cap = 0;
@@ -183,15 +195,57 @@ private let fixtureExecutable: String? = {
 
             const char *result = "{}";
             if (strcmp(method, "account/read") == 0) {
-                result = "{\"account\":{\"accountId\":\"fixture\",\"email\":\"fixture@example.test\"}}";
+                if (strcmp(scenario, "identity-email-only") == 0) {
+                    result = "{\"account\":{\"email\":\"fallback@example.test\"}}";
+                } else {
+                    result = "{\"account\":{\"accountId\":\"fixture\",\"email\":\"fixture@example.test\"}}";
+                }
             } else if (strcmp(method, "account/rateLimits/read") == 0) {
-                result = "{\"rateLimitResetCredits\":{\"availableCount\":2},\"rateLimits\":{\"primary\":{\"usedPercent\":33,\"windowDurationMins\":300,\"resetsAt\":2000000000},\"secondary\":{\"usedPercent\":58,\"windowDurationMins\":10080,\"resetsAt\":2000000000}}}";
+                if (strcmp(scenario, "usage-codex-bucket") == 0) {
+                    result = "{\"rateLimitResetCredits\":{\"credits\":[{\"id\":\"c1\",\"status\":\"available\",\"resetType\":\"codexRateLimits\",\"expiresAt\":1999999000},{\"id\":\"c2\",\"status\":\"available\",\"resetType\":\"codexRateLimits\",\"expiresAt\":null}]},\"rateLimitsByLimitId\":{\"other\":{\"primary\":{\"usedPercent\":99,\"windowDurationMins\":10080,\"resetsAt\":2000000000}},\"codex\":{\"primary\":{\"usedPercent\":25,\"windowDurationMins\":300,\"resetsAt\":2000000100},\"secondary\":{\"usedPercent\":40,\"windowDurationMins\":10080,\"resetsAt\":2000000200}}}}";
+                } else {
+                    result = "{\"rateLimitResetCredits\":{\"availableCount\":2},\"rateLimits\":{\"primary\":{\"usedPercent\":33,\"windowDurationMins\":300,\"resetsAt\":2000000000},\"secondary\":{\"usedPercent\":58,\"windowDurationMins\":10080,\"resetsAt\":2000000000}}}";
+                }
             } else if (strcmp(method, "account/rateLimitResetCredit/consume") == 0) {
-                result = "{\"outcome\":\"reset\"}";
+                if (strcmp(scenario, "consume-error") == 0) {
+                    printf("{\"id\":%ld,\"error\":{\"code\":409,\"message\":\"credit already consumed\"}}\n", req_id);
+                    fflush(stdout);
+                    continue;
+                }
+                if (strstr(line, "\"creditId\":\"c-verify\"") != NULL &&
+                    strstr(line, "\"idempotencyKey\":\"k-verify\"") != NULL) {
+                    if (strcmp(scenario, "consume-nothing") == 0) {
+                        result = "{\"outcome\":\"nothingToReset\"}";
+                    } else if (strcmp(scenario, "consume-no-credit") == 0) {
+                        result = "{\"outcome\":\"noCredit\"}";
+                    } else if (strcmp(scenario, "consume-redeemed") == 0) {
+                        result = "{\"outcome\":\"alreadyRedeemed\"}";
+                    } else {
+                        result = "{\"outcome\":\"reset\"}";
+                    }
+                } else if (strncmp(scenario, "consume-", 8) == 0) {
+                    printf("{\"id\":%ld,\"error\":{\"code\":400,\"message\":\"missing consume params\"}}\n", req_id);
+                    fflush(stdout);
+                    continue;
+                } else {
+                    result = "{\"outcome\":\"reset\"}";
+                }
             } else if (strcmp(method, "account/login/start") == 0) {
                 result = "{\"authUrl\":\"https://example.test/sign-in\"}";
             }
 
+            if (strcmp(method, "account/read") == 0 && strcmp(scenario, "malformed-json") == 0) {
+                fputs("not-valid-json\n", stdout);
+                fflush(stdout);
+                continue;
+            }
+            if (strcmp(method, "account/read") == 0 && strcmp(scenario, "other-error-and-eof-line") == 0) {
+                fputs("{\"id\":9999,\"error\":{\"code\":500,\"message\":\"unrelated\"}}\n", stdout);
+                printf("{\"id\":%ld,\"result\":%s}", req_id, result);
+                fflush(stdout);
+                free(line);
+                return 0;
+            }
             if (strcmp(method, "account/login/start") == 0 && strcmp(scenario, "login") == 0) {
                 fputs("{\"method\":\"account/login/completed\",\"params\":{\"success\":true}}\n", stdout);
             }
@@ -331,9 +385,9 @@ struct CodexClientTransportTests {
         let client = CodexClient(locator: .init(explicitURL: URL(fileURLWithPath: fixtureExecutable!)),
             openBrowser: { _ in await signal.opened() })
         let task = Task { try await client.login(profileHome: home) }
-        for _ in 0..<100 {
+        for _ in 0..<200 {
             if await signal.isOpen { break }
-            try await Task.sleep(for: .milliseconds(20))
+            try await Task.sleep(for: .milliseconds(5))
         }
         #expect(await signal.isOpen)
         task.cancel()
@@ -392,10 +446,10 @@ struct CodexClientTransportTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let client = makeClient()
         let read = Task { try await client.readWeeklyUsage(profileHome: home) }
-        for _ in 0..<100 {
+        for _ in 0..<200 {
             let log = (try? String(contentsOf: home.appendingPathComponent("requests"), encoding: .utf8)) ?? ""
             if log.contains("account/rateLimits/read") { break }
-            try await Task.sleep(for: .milliseconds(20))
+            try await Task.sleep(for: .milliseconds(5))
         }
         read.cancel()
         await #expect(throws: CancellationError.self) { try await read.value }
@@ -443,10 +497,10 @@ struct CodexClientTransportTests {
     }
 
     private func waitForRequest(_ method: String, home: URL) async throws {
-        for _ in 0..<250 {
+        for _ in 0..<500 {
             let requests = (try? String(contentsOf: home.appendingPathComponent("requests"), encoding: .utf8)) ?? ""
             if requests.split(separator: "\n").contains(Substring(method)) { return }
-            try await Task.sleep(for: .milliseconds(20))
+            try await Task.sleep(for: .milliseconds(5))
         }
         throw CodexClientError.timeout
     }
@@ -454,7 +508,11 @@ struct CodexClientTransportTests {
     @Test func timedOutQuotaSessionIsDiscarded() async throws {
         let home = try fixtureHome("quota-timeout\r\n")
         defer { try? FileManager.default.removeItem(at: home) }
+        #if os(Windows)
         let client = makeClient(timeout: .seconds(2))
+        #else
+        let client = makeClient(timeout: .milliseconds(300))
+        #endif
         do { _ = try await client.readWeeklyUsage(profileHome: home); Issue.record("Expected timeout") }
         catch { #expect(error as? CodexClientError == .timeout) }
         try Data("normal".utf8).write(to: home.appendingPathComponent("fixture-mode"))
@@ -467,12 +525,113 @@ struct CodexClientTransportTests {
         let home = try fixtureHome("normal")
         defer { try? FileManager.default.removeItem(at: home) }
         let client = CodexClient(locator: .init(explicitURL: URL(fileURLWithPath: fixtureExecutable!)),
-                                 usageSessionIdleTimeout: .milliseconds(50))
+                                 usageSessionIdleTimeout: .milliseconds(40))
         _ = try await client.readWeeklyUsage(profileHome: home)
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(120))
         _ = try await client.readWeeklyUsage(profileHome: home)
         #expect(try launchCount(home) == 2)
         try await client.stopUsageSessions()
+    }
+
+    @Test func parsesCodexBucketCreditsEmailFallbackFramingErrorsAndParsers() async throws {
+        let client = makeClient()
+
+        let bucketHome = try fixtureHome("usage-codex-bucket")
+        defer { try? FileManager.default.removeItem(at: bucketHome) }
+        let bucketUsage = try await client.readWeeklyUsage(profileHome: bucketHome)
+        #expect(bucketUsage.remainingPercent == 60)
+        #expect(bucketUsage.fiveHourRemainingPercent == 75)
+        #expect(bucketUsage.resetCreditsRemaining == nil)
+        #expect(bucketUsage.resetCredits?.count == 2)
+        #expect(bucketUsage.resetCredits?.first?.id == "c1")
+        #expect(bucketUsage.resetCredits?.first?.expiresAt == Date(timeIntervalSince1970: 1_999_999_000))
+        #expect(bucketUsage.resetCredits?.last?.expiresAt == nil)
+        try await client.stopUsageSessions()
+
+        let fallbackHome = try fixtureHome("identity-email-only")
+        defer { try? FileManager.default.removeItem(at: fallbackHome) }
+        try TestAuthFixture.authJSON(accountID: "local-ws", email: "fallback@example.test")
+            .write(to: fallbackHome.appendingPathComponent("auth.json"))
+        let fallbackIdentity = try await client.readIdentity(profileHome: fallbackHome)
+        #expect(fallbackIdentity == AccountIdentity(accountID: "local-ws", email: "fallback@example.test"))
+
+        let framingHome = try fixtureHome("other-error-and-eof-line")
+        defer { try? FileManager.default.removeItem(at: framingHome) }
+        let framed = try await client.readIdentity(profileHome: framingHome)
+        #expect(framed.accountID == "fixture")
+
+        let malformedHome = try fixtureHome("malformed-json")
+        defer { try? FileManager.default.removeItem(at: malformedHome) }
+        await #expect(throws: CodexClientError.malformedResponse) {
+            try await client.readIdentity(profileHome: malformedHome)
+        }
+
+        #if !os(Windows)
+        let lateStderrHome = try fixtureHome("stderr-after-eof")
+        defer { try? FileManager.default.removeItem(at: lateStderrHome) }
+        await #expect(throws: CodexClientError.connectionClosedWithDetails("late stderr error")) {
+            try await client.readIdentity(profileHome: lateStderrHome)
+        }
+
+        let hangStderrHome = try fixtureHome("stderr-hang")
+        defer { try? FileManager.default.removeItem(at: hangStderrHome) }
+        await #expect(throws: CodexClientError.timeout) {
+            try await makeClient(timeout: .milliseconds(200)).readIdentity(profileHome: hangStderrHome)
+        }
+        #endif
+
+        let consumeErrHome = try fixtureHome("consume-error")
+        defer { try? FileManager.default.removeItem(at: consumeErrHome) }
+        await #expect(throws: CodexClientError.remoteError(code: 409, message: "credit already consumed")) {
+            try await client.consumeResetCredit(profileHome: consumeErrHome, creditID: "c1", idempotencyKey: "k1")
+        }
+        #expect(try launchCount(consumeErrHome) == 1)
+
+        // Verify outgoing creditId & idempotencyKey serialization and all four consume outcomes.
+        let consumeCases: [(String, ResetCreditOutcome)] = [
+            ("consume-reset", .reset),
+            ("consume-nothing", .nothingToReset),
+            ("consume-no-credit", .noCredit),
+            ("consume-redeemed", .alreadyRedeemed),
+        ]
+        for (mode, expectedOutcome) in consumeCases {
+            try Data(mode.utf8).write(to: consumeErrHome.appendingPathComponent("fixture-mode"))
+            let outcome = try await client.consumeResetCredit(
+                profileHome: consumeErrHome,
+                creditID: "c-verify",
+                idempotencyKey: "k-verify"
+            )
+            #expect(outcome == expectedOutcome)
+        }
+
+        // Direct checks for FastJSONParser and ISO8601Timestamp edge cases.
+        let parsedVal = try FastJSONParser.parseObject(from: Data(#"{"i":42,"d":300.5,"huge":1e100,"s":"a\uD83D\uDE00b"}"#.utf8)) {
+            try $0.value(depth: 0)
+        }
+        #expect(parsedVal["s"]?.stringValue == "a😀b")
+        #expect(parsedVal["i"]?.intValue == 42)
+        #expect(parsedVal["d"]?.intValue == nil && parsedVal["d"]?.doubleValue == 300.5)
+        #expect(parsedVal["huge"]?.intValue == nil)
+        #expect(throws: CodexClientError.malformedResponse) {
+            try FastJSONParser.parseObject(from: Data(#"{"a":1} trailing"#.utf8)) { try $0.value(depth: 0) }
+        }
+        let deep = String(repeating: "{\"a\":", count: 70) + "1" + String(repeating: "}", count: 70)
+        #expect(throws: CodexClientError.malformedResponse) {
+            try FastJSONParser.parseObject(from: Data(deep.utf8)) { try $0.value(depth: 0) }
+        }
+
+        let ts = try #require(ISO8601Timestamp.parse("2026-02-28T23:59:59.500Z"))
+        #expect(ISO8601Timestamp.format(Date(timeIntervalSince1970: 1_750_000_000)) == "2025-06-15T15:06:40Z")
+        #expect(ISO8601Timestamp.format(Date(timeIntervalSince1970: 1e20)) == nil)
+        let isoEncoder = JSONEncoder()
+        isoEncoder.dateEncodingStrategy = ISO8601Timestamp.encodeDateStrategy
+        #expect(throws: EncodingError.self) {
+            try isoEncoder.encode([Date(timeIntervalSince1970: 1e20)])
+        }
+        #expect(ISO8601Timestamp.parse("2026-02-29T00:00:00Z") == nil)
+        #expect(ISO8601Timestamp.parse("2024-02-29T00:00:00+02:30") != nil)
+        #expect(ISO8601Timestamp.parse("2026-12-01T10:00:00+0000") == ISO8601Timestamp.parse("2026-12-01T10:00:00Z"))
+        #expect(ts.timeIntervalSince1970 > 1_700_000_000)
     }
 
     @Test func isSafeSignInURLAndDefaultOpenBrowserRejectUnsafeSignInURLs() async throws {

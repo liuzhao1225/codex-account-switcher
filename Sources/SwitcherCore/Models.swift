@@ -2,6 +2,40 @@ import Foundation
 
 // Shared account and usage types for both native platform clients.
 
+extension String {
+    @inline(__always)
+    func equalsIgnoringCase(_ other: String) -> Bool {
+        if self == other { return true }
+        let lhs = utf8
+        let rhs = other.utf8
+        var a = lhs.startIndex
+        var b = rhs.startIndex
+        while a < lhs.endIndex, b < rhs.endIndex {
+            let x = lhs[a]
+            let y = rhs[b]
+            if x >= 0x80 || y >= 0x80 {
+                return caseInsensitiveCompare(other) == .orderedSame
+            }
+            let lx = (x >= 65 && x <= 90) ? x &+ 32 : x
+            let ly = (y >= 65 && y <= 90) ? y &+ 32 : y
+            if lx != ly { return false }
+            lhs.formIndex(after: &a)
+            rhs.formIndex(after: &b)
+        }
+        return a == lhs.endIndex && b == rhs.endIndex
+    }
+
+    @inline(__always)
+    func trimmedFast() -> String {
+        guard !isEmpty else { return self }
+        if let first = utf8.first, first > 32, first < 127,
+           let last = utf8.last, last > 32, last < 127 {
+            return self
+        }
+        return trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 public enum SwitcherVersion {
     public static let current = "0.2.3"
 }
@@ -30,10 +64,9 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
     }
 
     private var normalizedNote: String? {
-        guard let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
-            return nil
-        }
-        return trimmed
+        guard let note else { return nil }
+        let trimmed = note.trimmedFast()
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private var nonEmptyEmail: String? {
@@ -53,11 +86,28 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
     }
 
     public var initials: String {
-        let parts = displayName
-            .split(whereSeparator: { $0.isWhitespace })
-            .prefix(2)
-        let value = parts.compactMap(\.first).map(String.init).joined()
-        return value.isEmpty ? "?" : value.uppercased()
+        var result = ""
+        var inWord = false
+        var count = 0
+        var isAllASCII = true
+        for character in displayName {
+            if character.isWhitespace {
+                inWord = false
+            } else if !inWord {
+                if let ascii = character.asciiValue {
+                    let upper = (ascii >= 97 && ascii <= 122) ? ascii &- 32 : ascii
+                    result.append(Character(UnicodeScalar(upper)))
+                } else {
+                    isAllASCII = false
+                    result.append(character)
+                }
+                count += 1
+                if count == 2 { break }
+                inWord = true
+            }
+        }
+        if result.isEmpty { return "?" }
+        return isAllASCII ? result : result.uppercased()
     }
 }
 
@@ -244,14 +294,14 @@ public struct AccountIdentity: Equatable, Sendable {
         if let expected = profile.accountID, let actual = accountID {
             guard expected == actual else { return false }
             if let expectedEmail = profile.email, let actualEmail = email {
-                return expectedEmail.caseInsensitiveCompare(actualEmail) == .orderedSame
+                return expectedEmail.equalsIgnoringCase(actualEmail)
             }
             return true
         }
         // Known workspace IDs must never merge with an email-only profile.
         guard profile.accountID == nil, accountID == nil else { return false }
         if let expected = profile.email, let actual = email {
-            return expected.caseInsensitiveCompare(actual) == .orderedSame
+            return expected.equalsIgnoringCase(actual)
         }
         return false
     }

@@ -1,27 +1,78 @@
 import Foundation
+#if canImport(Darwin)
+import os
+#endif
 
 // Shared product copy for both native platform clients.
 
 public enum L10n {
+    public static var resolvedSystemLanguage: AppLanguage {
+        system.value
+    }
+
     public static func allStrings(language: AppLanguage) -> [String: String] {
-        Dictionary(uniqueKeysWithValues: (tables[.english] ?? [:]).keys.map { ($0, string($0, language: language)) })
+        switch language == .system ? system.value : language {
+        case .simplifiedChinese: simplifiedChineseTable
+        case .italian: italianTable
+        case .english, .system: englishTable
+        }
     }
 
     public static func string(_ key: String, language: AppLanguage) -> String {
-        let resolved = language == .system
-            ? systemLanguage(for: Locale.preferredLanguages.first ?? Locale.autoupdatingCurrent.identifier)
-            : language
-        return tables[resolved]?[key] ?? tables[.english]?[key] ?? key
+        allStrings(language: language)[key] ?? key
+    }
+
+    private static let system = SystemLanguage()
+
+    private final class SystemLanguage: @unchecked Sendable {
+        #if canImport(Darwin)
+        private let state = OSAllocatedUnfairLock<AppLanguage?>(initialState: nil)
+        #else
+        private let lock = NSLock()
+        private var cached: AppLanguage?
+        #endif
+
+        init() {
+            #if canImport(Darwin)
+            // This singleton and its observer live for the lifetime of the process.
+            _ = NotificationCenter.default.addObserver(forName: NSLocale.currentLocaleDidChangeNotification,
+                                                        object: nil, queue: nil) { [self] _ in
+                state.withLock { $0 = nil }
+            }
+            #endif
+        }
+
+        var value: AppLanguage {
+            #if canImport(Darwin)
+            state.withLock { cached in
+                if let cached { return cached }
+                let language = systemLanguage(for: Locale.preferredLanguages.first ?? Locale.autoupdatingCurrent.identifier)
+                cached = language
+                return language
+            }
+            #else
+            lock.withLock {
+                if let cached { return cached }
+                let language = systemLanguage(for: Locale.preferredLanguages.first ?? Locale.autoupdatingCurrent.identifier)
+                cached = language
+                return language
+            }
+            #endif
+        }
     }
 
     public static func systemLanguage(for identifier: String) -> AppLanguage {
-        let code = identifier.split(whereSeparator: { $0 == "-" || $0 == "_" }).first?.lowercased()
+        let code = identifier.split(maxSplits: 1, whereSeparator: { $0 == "-" || $0 == "_" }).first?.lowercased()
         switch code {
         case "zh": return .simplifiedChinese
         case "it": return .italian
         default: return .english
         }
     }
+
+    private static let englishTable = tables[.english]!
+    private static let simplifiedChineseTable = englishTable.merging(tables[.simplifiedChinese]!) { _, translation in translation }
+    private static let italianTable = englishTable.merging(tables[.italian]!) { _, translation in translation }
 
     private static let tables: [AppLanguage: [String: String]] = [
         .english: [

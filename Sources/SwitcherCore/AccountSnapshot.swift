@@ -35,15 +35,16 @@ extension AccountController {
     public func snapshot(includeStrings: Bool) -> AccountSnapshot {
         AccountSnapshot(
             accounts: accounts.map { account in
+                let usageState = usageStates[account.id]
                 let subState = subscriptionStates[account.id] ?? .idle
                 let historical = subscriptionSnapshots[account.id]
                 return AccountSnapshot.Row(
                     profile: account,
                     title: account.preferredTitle,
                     initials: account.initials,
-                    usage: usageStates[account.id]?.displayedUsage,
-                    usageError: usageStates[account.id]?.presentationError,
-                    usageStatus: usageStates[account.id]?.presentationStatus ?? "idle",
+                    usage: usageState?.displayedUsage,
+                    usageError: usageState?.presentationError,
+                    usageStatus: usageState?.presentationStatus ?? "idle",
                     subscription: historical,
                     subscriptionStatus: subState.presentationStatus,
                     liveSubscription: subState.displayedSubscription,

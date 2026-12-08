@@ -28,7 +28,7 @@ internal static class RpcFixture
         var launchesPath = Path.Combine(home, "launches");
         if (File.Exists(launchesPath)) {
             foreach (var previous in await File.ReadAllLinesAsync(launchesPath)) {
-                if (!int.TryParse(previous, out var pid)) continue;
+                if (!int.TryParse(previous, out var pid) || pid == Environment.ProcessId) continue;
                 try {
                     using var other = System.Diagnostics.Process.GetProcessById(pid);
                     if (!other.HasExited) await File.WriteAllTextAsync(Path.Combine(home, "overlap"), "yes");
@@ -62,15 +62,75 @@ internal static class RpcFixture
                 await File.WriteAllTextAsync(Path.Combine(home, "exited"), "yes");
                 return 0;
             }
+            if (method == "account/rateLimitResetCredit/consume") {
+                if (scenario == "consume-error") {
+                    await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new {
+                        id = id.GetInt32(),
+                        error = new { code = 409, message = "credit already consumed" }
+                    }));
+                    await Console.Out.FlushAsync();
+                    continue;
+                }
+                if (scenario.StartsWith("consume-", StringComparison.Ordinal)) {
+                    var validParams = message.TryGetProperty("params", out var p)
+                        && p.TryGetProperty("creditId", out var cid) && cid.GetString() == "c-verify"
+                        && p.TryGetProperty("idempotencyKey", out var ik) && ik.GetString() == "k-verify";
+                    if (!validParams) {
+                        await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new {
+                            id = id.GetInt32(),
+                            error = new { code = 400, message = "missing consume params" }
+                        }));
+                        await Console.Out.FlushAsync();
+                        continue;
+                    }
+                }
+            }
+            if (method == "account/read" && scenario == "malformed-json") {
+                await Console.Out.WriteLineAsync("not-valid-json");
+                await Console.Out.FlushAsync();
+                continue;
+            }
             object result = method switch {
-                "account/read" => new { account = new { accountId = "fixture", email = "fixture@example.test" } },
-                "account/rateLimits/read" => new { rateLimitResetCredits = new { availableCount = 2 }, rateLimits = new {
-                    primary = new { usedPercent = 33, windowDurationMins = 300, resetsAt = 2_000_000_000 },
-                    secondary = new { usedPercent = 58, windowDurationMins = 10080, resetsAt = 2_000_000_000 } } },
-                "account/rateLimitResetCredit/consume" => new { outcome = "reset" },
+                "account/read" => scenario == "identity-email-only"
+                    ? (object)new { account = new { email = "fallback@example.test" } }
+                    : new { account = new { accountId = "fixture", email = "fixture@example.test" } },
+                "account/rateLimits/read" => scenario == "usage-codex-bucket"
+                    ? (object)new {
+                        rateLimitResetCredits = new {
+                            credits = new object[] {
+                                new { id = "c1", status = "available", resetType = "codexRateLimits", expiresAt = 1_999_999_000 },
+                                new { id = "c2", status = "available", resetType = "codexRateLimits", expiresAt = (long?)null }
+                            }
+                        },
+                        rateLimitsByLimitId = new {
+                            other = new { primary = new { usedPercent = 99, windowDurationMins = 10080, resetsAt = 2_000_000_000 } },
+                            codex = new {
+                                primary = new { usedPercent = 25, windowDurationMins = 300, resetsAt = 2_000_000_100 },
+                                secondary = new { usedPercent = 40, windowDurationMins = 10080, resetsAt = 2_000_000_200 }
+                            }
+                        }
+                    }
+                    : new { rateLimitResetCredits = new { availableCount = 2 }, rateLimits = new {
+                        primary = new { usedPercent = 33, windowDurationMins = 300, resetsAt = 2_000_000_000 },
+                        secondary = new { usedPercent = 58, windowDurationMins = 10080, resetsAt = 2_000_000_000 } } },
+                "account/rateLimitResetCredit/consume" => scenario switch {
+                    "consume-nothing" => (object)new { outcome = "nothingToReset" },
+                    "consume-no-credit" => new { outcome = "noCredit" },
+                    "consume-redeemed" => new { outcome = "alreadyRedeemed" },
+                    _ => new { outcome = "reset" }
+                },
                 "account/login/start" => new { authUrl = "https://example.test/sign-in" },
                 _ => new { }
             };
+            if (method == "account/read" && scenario == "other-error-and-eof-line") {
+                await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new {
+                    id = 9999,
+                    error = new { code = 500, message = "unrelated" }
+                }));
+                await Console.Out.WriteAsync(JsonSerializer.Serialize(new { id = id.GetInt32(), result }));
+                await Console.Out.FlushAsync();
+                return 0;
+            }
             if (method == "account/login/start" && scenario == "login") {
                 await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new { method = "account/login/completed", @params = new { success = true } }));
             }

@@ -174,6 +174,7 @@ struct MenuBarPopover: View {
                         showsFiveHourUsage: model.settings.showsFiveHourUsage,
                         now: now
                     )
+                    .equatable()
                 }
                 .buttonStyle(.plain)
                 .disabled(model.isMutating || updater.isInstalling)

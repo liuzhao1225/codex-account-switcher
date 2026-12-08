@@ -60,9 +60,10 @@ final class Host {
     private var snapshotTask: Task<Void, Never>?
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = ISO8601Timestamp.encodeDateStrategy
         return encoder
     }()
+    private let decoder = JSONDecoder()
 
     init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -89,7 +90,7 @@ final class Host {
 
     func accept(_ line: String) {
         do {
-            let request = try JSONDecoder().decode(Request.self, from: Data(line.utf8))
+            let request = try decoder.decode(Request.self, from: Data(line.utf8))
             if request.command == "platformReply" {
                 guard let continuation = pending.removeValue(forKey: request.id) else { return }
                 if let error = request.error { continuation.resume(throwing: HostError.message(error)) }

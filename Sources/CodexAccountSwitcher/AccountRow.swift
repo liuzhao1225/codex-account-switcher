@@ -1,14 +1,88 @@
 import SwitcherCore
 import SwiftUI
 
-struct AccountRow: View {
-    private static let isoDayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
+@MainActor
+struct AccountRow: View, @preconcurrency Equatable {
+    private final class Formatters {
+        let isoDay: DateFormatter
+        let subscriptionTime: DateFormatter
+        let resetWithDate: DateFormatter
+        let resetTimeOnly: DateFormatter
+
+        init(locale: Locale) {
+            var gregorian = Calendar(identifier: .gregorian)
+            gregorian.timeZone = .autoupdatingCurrent
+
+            isoDay = DateFormatter()
+            isoDay.locale = Locale(identifier: "en_US_POSIX")
+            isoDay.calendar = gregorian
+            isoDay.timeZone = .autoupdatingCurrent
+            isoDay.dateFormat = "yyyy-MM-dd"
+
+            subscriptionTime = DateFormatter()
+            subscriptionTime.locale = locale
+            subscriptionTime.timeZone = .autoupdatingCurrent
+            subscriptionTime.setLocalizedDateFormatFromTemplate("yMMMdjmm")
+
+            resetWithDate = DateFormatter()
+            resetWithDate.locale = locale
+            resetWithDate.timeZone = .autoupdatingCurrent
+            resetWithDate.setLocalizedDateFormatFromTemplate("MMMdjmm")
+
+            resetTimeOnly = DateFormatter()
+            resetTimeOnly.locale = locale
+            resetTimeOnly.timeZone = .autoupdatingCurrent
+            resetTimeOnly.setLocalizedDateFormatFromTemplate("jmm")
+        }
+    }
+
+    private static var formatterCache: [String: Formatters] = [:]
+    private static var installedCacheInvalidation = false
+
+    private static func installCacheInvalidationIfNeeded() {
+        guard !installedCacheInvalidation else { return }
+        installedCacheInvalidation = true
+        for name in [NSLocale.currentLocaleDidChangeNotification, Notification.Name.NSSystemTimeZoneDidChange] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                Task { @MainActor in
+                    formatterCache.removeAll()
+                }
+            }
+        }
+    }
+
+    private static func formatters(for language: AppLanguage) -> Formatters {
+        installCacheInvalidationIfNeeded()
+        let locale: Locale
+        let key: String
+        switch language {
+        case .simplifiedChinese:
+            key = "zh_CN"
+            locale = Locale(identifier: key)
+        case .english:
+            key = "en_US"
+            locale = Locale(identifier: key)
+        case .italian:
+            key = "it_IT"
+            locale = Locale(identifier: key)
+        case .system:
+            switch L10n.resolvedSystemLanguage {
+            case .simplifiedChinese:
+                key = "zh_CN"
+                locale = Locale(identifier: key)
+            case .italian:
+                key = "it_IT"
+                locale = Locale(identifier: key)
+            case .english, .system:
+                locale = .autoupdatingCurrent
+                key = "sys:\(locale.identifier)"
+            }
+        }
+        if let cached = formatterCache[key] { return cached }
+        let created = Formatters(locale: locale)
+        formatterCache[key] = created
+        return created
+    }
 
     let account: AccountProfile
     let usageState: UsageViewState
@@ -18,16 +92,32 @@ struct AccountRow: View {
     let language: AppLanguage
     let showsFiveHourUsage: Bool
     var now: Date = Date()
-    @ViewState private var isHovering = false
+
+    static func == (lhs: AccountRow, rhs: AccountRow) -> Bool {
+        guard lhs.account == rhs.account,
+              lhs.usageState == rhs.usageState,
+              lhs.subscription == rhs.subscription,
+              lhs.subscriptionState == rhs.subscriptionState,
+              lhs.isActive == rhs.isActive,
+              lhs.language == rhs.language,
+              lhs.showsFiveHourUsage == rhs.showsFiveHourUsage
+        else {
+            return false
+        }
+        // `now` only affects whether a live subscription has crossed its staleness deadline.
+        let presentation = SubscriptionPresentation(state: lhs.subscriptionState, historical: lhs.subscription)
+        return presentation.needsUpdate(at: lhs.now) == presentation.needsUpdate(at: rhs.now)
+    }
 
     var body: some View {
+        let fmt = Self.formatters(for: language)
         let title = account.preferredTitle
         let presentation = SubscriptionPresentation(state: subscriptionState, historical: subscription)
         let subscriptionDetail = presentation.detailText(
             at: now,
             language: language,
-            formatDay: subscriptionDate,
-            formatTimestamp: subscriptionTime
+            formatDay: fmt.isoDay.string(from:),
+            formatTimestamp: fmt.subscriptionTime.string(from:)
         )
         HStack(alignment: .center, spacing: 10) {
             Text(account.initials)
@@ -44,7 +134,7 @@ struct AccountRow: View {
                         .help(title)
                     Spacer(minLength: 4)
                     if let usage = usageState.displayedUsage, !showsFiveHourUsage {
-                        Text(resetText(for: usage))
+                        Text(resetText(for: usage.resetsAt, includesDate: true, formatters: fmt))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -62,9 +152,9 @@ struct AccountRow: View {
                         .help(email)
                 }
 
-                usageContent
+                usageContent(formatters: fmt)
                 HStack(spacing: 8) {
-                    Text(presentation.primaryText(at: now, language: language, formatDay: subscriptionDate))
+                    Text(presentation.primaryText(at: now, language: language, formatDay: fmt.isoDay.string(from:)))
                         .lineLimit(1)
                         .minimumScaleFactor(0.9)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -85,17 +175,13 @@ struct AccountRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 10)
         .contentShape(Rectangle())
-        .background(
-            rowBackground,
-            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-        )
-        .onHover { isHovering = $0 }
+        .modifier(HoverRowBackground(isActive: isActive))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     @ViewBuilder
-    private var usageContent: some View {
+    private func usageContent(formatters fmt: Formatters) -> some View {
         switch usageState {
         case .idle:
             Text("\(text("usage")) -")
@@ -108,7 +194,7 @@ struct AccountRow: View {
                 .help(message)
         case let .loaded(usage), let .stale(usage, _):
             if showsFiveHourUsage {
-                expandedUsageContent(usage)
+                expandedUsageContent(usage, formatters: fmt)
             } else {
                 compactWeeklyUsageContent(usage)
             }
@@ -136,7 +222,7 @@ struct AccountRow: View {
         }
     }
 
-    private func expandedUsageContent(_ usage: WeeklyUsage) -> some View {
+    private func expandedUsageContent(_ usage: WeeklyUsage, formatters fmt: Formatters) -> some View {
         VStack(spacing: 5) {
             if let remaining = usage.fiveHourRemainingPercent,
                let resetsAt = usage.fiveHourResetsAt {
@@ -144,14 +230,16 @@ struct AccountRow: View {
                     title: text("five_hour"),
                     remainingPercent: remaining,
                     resetsAt: resetsAt,
-                    includesDate: false
+                    includesDate: false,
+                    formatters: fmt
                 )
             }
             limitRow(
                 title: text("weekly"),
                 remainingPercent: usage.remainingPercent,
                 resetsAt: usage.resetsAt,
-                includesDate: true
+                includesDate: true,
+                formatters: fmt
             )
         }
     }
@@ -160,7 +248,8 @@ struct AccountRow: View {
         title: String,
         remainingPercent: Int,
         resetsAt: Date,
-        includesDate: Bool
+        includesDate: Bool,
+        formatters fmt: Formatters
     ) -> some View {
         HStack(spacing: 7) {
             Text(title)
@@ -178,19 +267,12 @@ struct AccountRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 31, alignment: .trailing)
 
-            Text(resetText(for: resetsAt, includesDate: includesDate))
+            Text(resetText(for: resetsAt, includesDate: includesDate, formatters: fmt))
                 .font(.system(size: 9.5).monospacedDigit())
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
-    }
-
-    private var rowBackground: Color {
-        if isActive {
-            return Color.accentColor.opacity(0.10)
-        }
-        return Color.primary.opacity(isHovering ? 0.055 : 0)
     }
 
     private func warningIcon(_ message: String) -> some View {
@@ -205,45 +287,28 @@ struct AccountRow: View {
         L10n.string(key, language: language)
     }
 
-    private func resetText(for usage: WeeklyUsage) -> String {
-        resetText(for: usage.resetsAt, includesDate: true)
-    }
-
     private func resetCreditsText(for usage: WeeklyUsage) -> String {
         let count = usage.resetCreditsRemaining.map(String.init) ?? text("unknown")
         return "\(text("reset_credits")): \(count)"
     }
 
-    private var dateLocale: Locale {
-        switch language {
-        case .simplifiedChinese:
-            Locale(identifier: "zh_CN")
-        case .english:
-            Locale(identifier: "en_US")
-        case .italian:
-            Locale(identifier: "it_IT")
-        case .system:
-            switch L10n.systemLanguage(for: Locale.preferredLanguages.first ?? Locale.autoupdatingCurrent.identifier) {
-            case .simplifiedChinese: Locale(identifier: "zh_CN")
-            case .italian: Locale(identifier: "it_IT")
-            case .english, .system: .autoupdatingCurrent
-            }
-        }
-    }
-
-    private func subscriptionDate(_ date: Date) -> String {
-        Self.isoDayFormatter.string(from: date)
-    }
-
-    private func subscriptionTime(_ date: Date) -> String {
-        date.formatted(.dateTime.year().month().day().hour().minute().locale(dateLocale))
-    }
-
-    private func resetText(for resetsAt: Date, includesDate: Bool) -> String {
-        let date = includesDate
-            ? resetsAt.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(dateLocale))
-            : resetsAt.formatted(.dateTime.hour().minute().locale(dateLocale))
+    private func resetText(for resetsAt: Date, includesDate: Bool, formatters fmt: Formatters) -> String {
+        let date = includesDate ? fmt.resetWithDate.string(from: resetsAt) : fmt.resetTimeOnly.string(from: resetsAt)
         return "\(text("resets")) \(date)"
+    }
+}
+
+private struct HoverRowBackground: ViewModifier {
+    let isActive: Bool
+    @ViewState private var isHovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                isActive ? Color.accentColor.opacity(0.10) : Color.primary.opacity(isHovering ? 0.055 : 0),
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
+            .onHover { isHovering = $0 }
     }
 }
 
@@ -251,14 +316,11 @@ private struct UsageBar: View {
     let remainingPercent: Int
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.primary.opacity(0.12))
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(width: geometry.size.width * fraction)
-            }
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(Color.primary.opacity(0.12))
+            ProgressCapsule(fraction: fraction)
+                .fill(Color.accentColor)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 3)
@@ -266,5 +328,16 @@ private struct UsageBar: View {
 
     private var fraction: CGFloat {
         CGFloat(min(max(remainingPercent, 0), 100)) / 100
+    }
+}
+
+private struct ProgressCapsule: Shape {
+    let fraction: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let width = rect.width * fraction
+        guard width > 0, rect.height > 0 else { return Path() }
+        let filled = CGRect(x: rect.minX, y: rect.minY, width: width, height: rect.height)
+        return Capsule().path(in: filled)
     }
 }

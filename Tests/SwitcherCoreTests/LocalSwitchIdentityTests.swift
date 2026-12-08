@@ -17,11 +17,23 @@ struct LocalSwitchIdentityTests {
         #expect(await fixture.desktop.calls == ["close", "open", "close", "open"])
     }
 
-    @Test func firstActivationUsesTheInstalledCredential() async throws {
+    @Test func firstActivationUsesTheInstalledCredentialAndRejectsLoginCreatedDuringExit() async throws {
         let fixture = try LocalSwitchFixture()
         defer { fixture.remove() }
         try await fixture.addTarget()
 
+        let creatingDesktop = CredentialCreatingDesktop(active: fixture.active)
+        let guardedService = SwitchService(desktop: creatingDesktop, store: fixture.store, codex: CredentialIdentity())
+        do {
+            try await guardedService.switchAccount(to: fixture.target.id)
+            Issue.record("An unexpected active login should stop switching.")
+        } catch let error as OperationError {
+            #expect(error.stage == .saveCurrentCredential)
+        }
+        #expect(try String(contentsOf: fixture.active.appendingPathComponent("auth.json"), encoding: .utf8) == "unexpected-fixture")
+        #expect(try await fixture.store.loadRegistry().activeAccountID == nil)
+
+        try FileManager.default.removeItem(at: fixture.active.appendingPathComponent("auth.json"))
         try await fixture.service.switchAccount(to: fixture.target.id)
 
         #expect(try await fixture.store.loadRegistry().activeAccountID == fixture.target.id)
@@ -124,4 +136,12 @@ private actor LocalSwitchDesktop: DesktopControlling {
     var calls: [String] = []
     func closeDesktop() { calls.append("close") }
     func reopenDesktop() { calls.append("open") }
+}
+
+private struct CredentialCreatingDesktop: DesktopControlling {
+    let active: URL
+    func closeDesktop() async throws {
+        try Data("unexpected-fixture".utf8).write(to: active.appendingPathComponent("auth.json"))
+    }
+    func reopenDesktop() async throws {}
 }

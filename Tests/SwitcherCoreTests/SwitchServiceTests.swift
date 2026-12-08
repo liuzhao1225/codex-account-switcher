@@ -2,17 +2,7 @@
 import Foundation
 import Testing
 
-
 struct SwitchServiceTests {
-    @Test func quitFailureLeavesBothAccountsUntouched() async {
-        let fixture = SwitchFixture(failure: .closeDesktop)
-        await expectFailure(fixture, stage: .closeDesktop)
-        #expect(await fixture.recorder.snapshot() == [.closeDesktop])
-        #expect(await fixture.store.credentialOwner() == fixture.original.id)
-        #expect(await fixture.store.activeAccountID() == fixture.original.id)
-        #expect(await fixture.store.restoredProfileIDs().isEmpty)
-    }
-
     @Test func executesTheSixSwitchStagesInOrder() async throws {
         let fixture = SwitchFixture(failure: nil)
 
@@ -25,7 +15,7 @@ struct SwitchServiceTests {
         #expect(await fixture.store.restoredProfileIDs().isEmpty)
     }
 
-    @Test func stopsAtTheFirstFailedStage() async {
+    @Test func eachStageFailureStopsAndAppliesExactRollbackPolicy() async {
         for stage in SwitchStage.allCases {
             let fixture = SwitchFixture(failure: stage)
             do {
@@ -38,83 +28,48 @@ struct SwitchServiceTests {
             }
             let index = SwitchStage.allCases.firstIndex(of: stage)!
             #expect(await fixture.recorder.snapshot() == Array(SwitchStage.allCases[...index]))
+
+            switch stage {
+            case .closeDesktop, .saveCurrentCredential, .activateTargetCredential:
+                #expect(await fixture.store.credentialOwner() == fixture.original.id)
+                #expect(await fixture.store.activeAccountID() == fixture.original.id)
+                #expect(await fixture.store.restoredProfileIDs().isEmpty)
+            case .verifyTargetIdentity, .commitActiveAccountID:
+                #expect(await fixture.store.credentialOwner() == fixture.original.id)
+                #expect(await fixture.store.activeAccountID() == fixture.original.id)
+                #expect(await fixture.store.restoredProfileIDs() == [fixture.original.id])
+            case .reopenDesktop:
+                #expect(await fixture.store.credentialOwner() == fixture.target.id)
+                #expect(await fixture.store.activeAccountID() == fixture.target.id)
+                #expect(await fixture.store.restoredProfileIDs().isEmpty)
+            }
         }
     }
 
-    @Test func restoresOriginalCredentialWhenIdentityVerificationFails() async {
-        let fixture = SwitchFixture(failure: .verifyTargetIdentity)
+    @Test func retryPreservesOriginalAndReportsRestorationFailureAlongsideOriginalFailure() async {
+        let retryFixture = SwitchFixture(failure: .verifyTargetIdentity)
+        for _ in 0..<2 {
+            do {
+                try await retryFixture.service.switchAccount(to: retryFixture.target.id)
+                Issue.record("Expected verification failure")
+            } catch let error as OperationError {
+                #expect(error.stage == .verifyTargetIdentity)
+            } catch {
+                Issue.record("Expected OperationError, got \(error)")
+            }
+        }
+        #expect(await retryFixture.store.savedCredentialOwner(for: retryFixture.original.id) == retryFixture.original.id)
+        #expect(await retryFixture.store.restoredProfileIDs() == [retryFixture.original.id, retryFixture.original.id])
 
-        await expectFailure(fixture, stage: .verifyTargetIdentity)
-
-        #expect(await fixture.store.credentialOwner() == fixture.original.id)
-        #expect(await fixture.store.activeAccountID() == fixture.original.id)
-        #expect(await fixture.store.restoredProfileIDs() == [fixture.original.id])
-    }
-
-    @Test func restoresOriginalCredentialWhenRegistryCommitFails() async {
-        let fixture = SwitchFixture(failure: .commitActiveAccountID)
-
-        await expectFailure(fixture, stage: .commitActiveAccountID)
-
-        #expect(await fixture.store.credentialOwner() == fixture.original.id)
-        #expect(await fixture.store.activeAccountID() == fixture.original.id)
-        #expect(await fixture.store.restoredProfileIDs() == [fixture.original.id])
-    }
-
-    @Test func retryAfterVerificationFailureCannotOverwriteOriginalProfile() async {
-        let fixture = SwitchFixture(failure: .verifyTargetIdentity)
-
-        await expectFailure(fixture, stage: .verifyTargetIdentity)
-        await expectFailure(fixture, stage: .verifyTargetIdentity)
-
-        #expect(
-            await fixture.store.savedCredentialOwner(for: fixture.original.id) == fixture.original.id
-        )
-        #expect(await fixture.store.restoredProfileIDs() == [fixture.original.id, fixture.original.id])
-    }
-
-    @Test func activationFailureBeforeReplacementDoesNotRestore() async {
-        let fixture = SwitchFixture(failure: .activateTargetCredential)
-
-        await expectFailure(fixture, stage: .activateTargetCredential)
-
-        #expect(await fixture.store.credentialOwner() == fixture.original.id)
-        #expect(await fixture.store.activeAccountID() == fixture.original.id)
-        #expect(await fixture.store.restoredProfileIDs().isEmpty)
-    }
-
-    @Test func reopenFailureAfterCommitKeepsTargetAccount() async {
-        let fixture = SwitchFixture(failure: .reopenDesktop)
-
-        await expectFailure(fixture, stage: .reopenDesktop)
-
-        #expect(await fixture.store.credentialOwner() == fixture.target.id)
-        #expect(await fixture.store.activeAccountID() == fixture.target.id)
-        #expect(await fixture.store.restoredProfileIDs().isEmpty)
-    }
-
-    @Test func reportsRestorationFailureAlongsideOriginalFailure() async {
-        let fixture = SwitchFixture(failure: .verifyTargetIdentity, restoreFails: true)
-
+        let restoreFailFixture = SwitchFixture(failure: .verifyTargetIdentity, restoreFails: true)
         do {
-            try await fixture.service.switchAccount(to: fixture.target.id)
+            try await restoreFailFixture.service.switchAccount(to: restoreFailFixture.target.id)
             Issue.record("Expected identity verification to fail")
         } catch let error as OperationError {
             #expect(error.stage == .verifyTargetIdentity)
             #expect(error.message.contains("Injected verifyTargetIdentity failure"))
             #expect(error.message.contains("Injected credential restoration failure"))
             #expect(error.underlyingDescription?.contains("restoration:") == true)
-        } catch {
-            Issue.record("Expected OperationError, got \(error)")
-        }
-    }
-
-    private func expectFailure(_ fixture: SwitchFixture, stage: SwitchStage) async {
-        do {
-            try await fixture.service.switchAccount(to: fixture.target.id)
-            Issue.record("Expected switch stage \(stage.rawValue) to fail")
-        } catch let error as OperationError {
-            #expect(error.stage == stage)
         } catch {
             Issue.record("Expected OperationError, got \(error)")
         }

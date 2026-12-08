@@ -61,23 +61,451 @@ public enum JSONValue: Decodable, Sendable {
     subscript(key: String) -> JSONValue? { objectValue?[key] }
 }
 
-private struct RPCRemoteError: Decodable, Sendable {
+private struct RPCRemoteError: Sendable {
     let code: Int?
     let message: String
 }
 
-private struct RPCEnvelope: Decodable, Sendable {
-    let id: Int?
-    let method: String?
-    let params: JSONValue?
-    let result: JSONValue?
-    let error: RPCRemoteError?
+private struct RPCEnvelope: Sendable {
+    var id: Int?
+    var method: String?
+    var params: JSONValue?
+    var result: JSONValue?
+    var error: RPCRemoteError?
+}
+
+// Dispatch on the UTF-8 token once. Keep the public, decoder-agnostic JSONValue
+// conformance separate from the app-server's newline-delimited wire format.
+struct FastJSONParser {
+    let bytes: UnsafeBufferPointer<UInt8>
+    var index = 0
+
+    static func parseObject<T>(
+        from data: Data,
+        _ body: (inout Self) throws -> T
+    ) throws -> T {
+        try data.withUnsafeBytes { raw in
+            try parseObject(from: raw.bindMemory(to: UInt8.self), body)
+        }
+    }
+
+    static func parseObject<T>(
+        from buffer: UnsafeBufferPointer<UInt8>,
+        _ body: (inout Self) throws -> T
+    ) throws -> T {
+        var parser = Self(bytes: buffer)
+        parser.skipWhitespace()
+        let result = try body(&parser)
+        parser.skipWhitespace()
+        guard parser.index == parser.bytes.count else { throw CodexClientError.malformedResponse }
+        return result
+    }
+
+    fileprivate static func envelope(from data: Data) throws -> RPCEnvelope {
+        try parseObject(from: data) { parser in
+            var envelope = RPCEnvelope()
+            var seenID = false
+            var seenMethod = false
+            var seenParams = false
+            var seenResult = false
+            var seenError = false
+            try parser.members { key, parser in
+                switch key {
+                case "id" where !seenID:
+                    seenID = true
+                    if !parser.consume("null") { envelope.id = try parser.integer() }
+                case "method" where !seenMethod:
+                    seenMethod = true
+                    if !parser.consume("null") { envelope.method = try parser.string() }
+                case "params" where !seenParams:
+                    seenParams = true
+                    if !parser.consume("null") { envelope.params = try parser.value(depth: 1) }
+                case "result" where !seenResult:
+                    seenResult = true
+                    if !parser.consume("null") { envelope.result = try parser.value(depth: 1) }
+                case "error" where !seenError:
+                    seenError = true
+                    if !parser.consume("null") { envelope.error = try parser.remoteError() }
+                default:
+                    try parser.skipValue(depth: 1)
+                }
+            }
+            return envelope
+        }
+    }
+
+    private mutating func remoteError() throws -> RPCRemoteError {
+        var code: Int?
+        var message: String?
+        var seenCode = false
+        var seenMessage = false
+        try members { key, parser in
+            switch key {
+            case "code" where !seenCode:
+                seenCode = true
+                if !parser.consume("null") { code = try parser.integer() }
+            case "message" where !seenMessage:
+                seenMessage = true
+                message = try parser.string()
+            default: try parser.skipValue(depth: 2)
+            }
+        }
+        guard let message else { throw CodexClientError.malformedResponse }
+        return RPCRemoteError(code: code, message: message)
+    }
+
+    var peek: UInt8? { index < bytes.count ? bytes[index] : nil }
+
+    mutating func take(_ byte: UInt8) -> Bool {
+        guard peek == byte else { return false }
+        index += 1
+        return true
+    }
+
+    mutating func consume(_ token: StaticString) -> Bool {
+        let count = token.utf8CodeUnitCount
+        guard bytes.count - index >= count else { return false }
+        let start = token.utf8Start
+        for offset in 0..<count where bytes[index + offset] != start[offset] {
+            return false
+        }
+        index += count
+        return true
+    }
+
+    mutating func skipWhitespace() {
+        while index < bytes.count {
+            let byte = bytes[index]
+            if byte == 32 || byte == 9 || byte == 10 || byte == 13 {
+                index += 1
+            } else {
+                break
+            }
+        }
+    }
+
+    mutating func bool() throws -> Bool {
+        if consume("true") { return true }
+        if consume("false") { return false }
+        throw CodexClientError.malformedResponse
+    }
+
+    mutating func optionalBool() throws -> Bool? {
+        if consume("null") { return nil }
+        return try bool()
+    }
+
+    mutating func optionalString() throws -> String? {
+        if consume("null") { return nil }
+        return try string()
+    }
+
+    mutating func skipValue(depth: Int) throws {
+        guard let byte = peek else { throw CodexClientError.malformedResponse }
+        switch byte {
+        case 0x7B:
+            guard depth < 64 else { throw CodexClientError.malformedResponse }
+            index += 1
+            skipWhitespace()
+            if take(0x7D) { return }
+            repeat {
+                skipWhitespace()
+                try skipString()
+                skipWhitespace()
+                guard take(0x3A) else { throw CodexClientError.malformedResponse }
+                skipWhitespace()
+                try skipValue(depth: depth + 1)
+                skipWhitespace()
+            } while take(0x2C)
+            guard take(0x7D) else { throw CodexClientError.malformedResponse }
+        case 0x5B:
+            guard depth < 64 else { throw CodexClientError.malformedResponse }
+            index += 1
+            skipWhitespace()
+            if take(0x5D) { return }
+            repeat {
+                skipWhitespace()
+                try skipValue(depth: depth + 1)
+                skipWhitespace()
+            } while take(0x2C)
+            guard take(0x5D) else { throw CodexClientError.malformedResponse }
+        case 0x22:
+            try skipString()
+        case 0x74 where consume("true"): break
+        case 0x66 where consume("false"): break
+        case 0x6E where consume("null"): break
+        case 0x2D, 48...57:
+            try skipNumber()
+        default:
+            throw CodexClientError.malformedResponse
+        }
+    }
+
+    private mutating func skipNumber() throws {
+        _ = take(0x2D)
+        guard take(48) || digits() else { throw CodexClientError.malformedResponse }
+        if take(0x2E), !digits() { throw CodexClientError.malformedResponse }
+        if take(0x65) || take(0x45) {
+            _ = take(0x2D) || take(0x2B)
+            guard digits() else { throw CodexClientError.malformedResponse }
+        }
+    }
+
+    private mutating func skipString() throws {
+        guard take(0x22) else { throw CodexClientError.malformedResponse }
+        while index < bytes.count {
+            let start = index
+            while index < bytes.count {
+                let byte = bytes[index]
+                if byte < 0x20 || byte == 0x22 || byte == 0x5C { break }
+                index += 1
+            }
+            if index > start {
+                let span = bytes[start..<index]
+                if span.contains(where: { $0 >= 0x80 }) {
+                    if #available(macOS 15, *) {
+                        guard String(validating: span, as: UTF8.self) != nil else { throw CodexClientError.malformedResponse }
+                    } else {
+                        guard String(decoding: span, as: UTF8.self).utf8.elementsEqual(span) else { throw CodexClientError.malformedResponse }
+                    }
+                }
+            }
+            if take(0x22) { return }
+            guard take(0x5C), let escape = peek else { throw CodexClientError.malformedResponse }
+            index += 1
+            switch escape {
+            case 0x22, 0x2F, 0x5C, 0x62, 0x66, 0x6E, 0x72, 0x74: break
+            case 0x75:
+                let unit = try hexQuad()
+                if (0xD800...0xDBFF).contains(unit) {
+                    guard consume("\\u") else { throw CodexClientError.malformedResponse }
+                    let low = try hexQuad()
+                    guard (0xDC00...0xDFFF).contains(low) else { throw CodexClientError.malformedResponse }
+                } else if (0xDC00...0xDFFF).contains(unit) {
+                    throw CodexClientError.malformedResponse
+                }
+            default: throw CodexClientError.malformedResponse
+            }
+        }
+        throw CodexClientError.malformedResponse
+    }
+
+    mutating func members(_ field: (String, inout Self) throws -> Void) throws {
+        guard take(0x7B) else { throw CodexClientError.malformedResponse }
+        skipWhitespace()
+        if take(0x7D) { return }
+        repeat {
+            skipWhitespace()
+            let key = try string()
+            skipWhitespace()
+            guard take(0x3A) else { throw CodexClientError.malformedResponse }
+            skipWhitespace()
+            try field(key, &self)
+            skipWhitespace()
+        } while take(0x2C)
+        guard take(0x7D) else { throw CodexClientError.malformedResponse }
+    }
+
+    mutating func value(depth: Int) throws -> JSONValue {
+        guard let byte = peek else { throw CodexClientError.malformedResponse }
+        switch byte {
+        case 0x7B:
+            guard depth < 64 else { throw CodexClientError.malformedResponse }
+            var fields: [String: JSONValue] = [:]
+            try members { key, parser in
+                let value = try parser.value(depth: depth + 1)
+                if fields[key] == nil { fields[key] = value }
+            }
+            return .object(fields)
+        case 0x5B:
+            guard depth < 64 else { throw CodexClientError.malformedResponse }
+            index += 1
+            skipWhitespace()
+            var values: [JSONValue] = []
+            if take(0x5D) { return .array(values) }
+            repeat {
+                skipWhitespace()
+                values.append(try value(depth: depth + 1))
+                skipWhitespace()
+            } while take(0x2C)
+            guard take(0x5D) else { throw CodexClientError.malformedResponse }
+            return .array(values)
+        case 0x22: return .string(try string())
+        case 0x74 where consume("true"): return .bool(true)
+        case 0x66 where consume("false"): return .bool(false)
+        case 0x6E where consume("null"): return .null
+        case 0x2D, 48...57:
+            let token = try numberToken()
+            guard let number = Double(token), number.isFinite else { throw CodexClientError.malformedResponse }
+            return .number(number)
+        default: throw CodexClientError.malformedResponse
+        }
+    }
+
+    private mutating func digits() -> Bool {
+        let start = index
+        while let byte = peek, (48...57).contains(byte) { index += 1 }
+        return index > start
+    }
+
+    private mutating func numberToken() throws -> String {
+        let start = index
+        _ = take(0x2D)
+        guard take(48) || digits() else { throw CodexClientError.malformedResponse }
+        if take(0x2E), !digits() { throw CodexClientError.malformedResponse }
+        if take(0x65) || take(0x45) {
+            _ = take(0x2D) || take(0x2B)
+            guard digits() else { throw CodexClientError.malformedResponse }
+        }
+        return String(decoding: bytes[start..<index], as: UTF8.self)
+    }
+
+    private mutating func integer() throws -> Int {
+        let token = try numberToken()
+        if let integer = Int(token) { return integer }
+        // IDs and error codes must stay exact even above Double's 53-bit precision.
+        // Move the decimal point for integral spellings such as 1.0 and 10e-1.
+        let unsigned = token.drop(while: { $0 == "-" })
+        let mantissa = unsigned.prefix { $0 != "e" && $0 != "E" }
+        let whole = mantissa.prefix { $0 != "." }
+        let fraction = mantissa.dropFirst(whole.count).dropFirst()
+        let significant = (whole + fraction).drop(while: { $0 == "0" })
+        if significant.isEmpty { return 0 }
+        let exponentText = unsigned.dropFirst(mantissa.count).dropFirst()
+        guard let exponent = exponentText.isEmpty ? 0 : Int(exponentText) else {
+            throw CodexClientError.malformedResponse
+        }
+        let (shift, overflow) = exponent.subtractingReportingOverflow(fraction.count)
+        guard !overflow, shift >= -significant.count, shift <= 19 else { throw CodexClientError.malformedResponse }
+        let trim = max(0, -shift)
+        guard significant.suffix(trim).allSatisfy({ $0 == "0" }) else { throw CodexClientError.malformedResponse }
+        let magnitude = significant.dropLast(trim) + String(repeating: "0", count: max(0, shift))
+        guard let integer = Int((token.hasPrefix("-") ? "-" : "") + magnitude) else {
+            throw CodexClientError.malformedResponse
+        }
+        return integer
+    }
+
+    mutating func string() throws -> String {
+        guard take(0x22) else { throw CodexClientError.malformedResponse }
+        var decoded = ""
+        while true {
+            let start = index
+            var isASCII = true
+            while index < bytes.count {
+                let byte = bytes[index]
+                if byte < 0x20 || byte == 0x22 || byte == 0x5C { break }
+                if byte >= 0x80 { isASCII = false }
+                index += 1
+            }
+            let span = bytes[start..<index]
+            let segment: String
+            if isASCII {
+                segment = String(decoding: span, as: UTF8.self)
+            } else if #available(macOS 15, *) {
+                guard let valid = String(validating: span, as: UTF8.self) else { throw CodexClientError.malformedResponse }
+                segment = valid
+            } else {
+                // Foundation's encoding-based initializer strips a leading U+FEFF even inside a JSON string.
+                segment = String(decoding: span, as: UTF8.self)
+                guard segment.utf8.elementsEqual(span) else { throw CodexClientError.malformedResponse }
+            }
+            if take(0x22) { return decoded.isEmpty ? segment : decoded + segment }
+            guard take(0x5C), let escape = peek else { throw CodexClientError.malformedResponse }
+            decoded += segment
+            index += 1
+            let scalar: Unicode.Scalar
+            switch escape {
+            case 0x22, 0x2F, 0x5C: scalar = Unicode.Scalar(escape)
+            case 0x62: scalar = "\u{8}"
+            case 0x66: scalar = "\u{C}"
+            case 0x6E: scalar = "\n"
+            case 0x72: scalar = "\r"
+            case 0x74: scalar = "\t"
+            case 0x75:
+                var unit = try hexQuad()
+                if (0xD800...0xDBFF).contains(unit) {
+                    guard consume("\\u") else { throw CodexClientError.malformedResponse }
+                    let low = try hexQuad()
+                    guard (0xDC00...0xDFFF).contains(low) else { throw CodexClientError.malformedResponse }
+                    unit = 0x10000 + ((unit - 0xD800) << 10) + low - 0xDC00
+                }
+                guard let unicode = Unicode.Scalar(unit) else { throw CodexClientError.malformedResponse }
+                scalar = unicode
+            default: throw CodexClientError.malformedResponse
+            }
+            decoded.unicodeScalars.append(scalar)
+        }
+    }
+
+    private mutating func hexQuad() throws -> UInt32 {
+        var result: UInt32 = 0
+        for _ in 0..<4 {
+            guard let byte = peek else { throw CodexClientError.malformedResponse }
+            let nibble: UInt8
+            switch byte {
+            case 48...57: nibble = byte - 48
+            case 65...70: nibble = byte - 65 + 10
+            case 97...102: nibble = byte - 97 + 10
+            default: throw CodexClientError.malformedResponse
+            }
+            result = (result << 4) + UInt32(nibble)
+            index += 1
+        }
+        return result
+    }
+}
+
+private func quotedJSONString(_ value: String) -> String {
+    if !value.utf8.contains(where: { $0 < 0x20 || $0 == 0x22 || $0 == 0x5C }) {
+        return "\"\(value)\""
+    }
+    var bytes: [UInt8] = [0x22]
+    bytes.reserveCapacity(value.utf8.count + 2)
+    let hex = Array("0123456789abcdef".utf8)
+    for byte in value.utf8 {
+        switch byte {
+        case 0x22, 0x5C: bytes.append(0x5C); bytes.append(byte)
+        case 0..<0x20: bytes.append(contentsOf: [0x5C, 0x75, 48, 48, hex[Int(byte >> 4)], hex[Int(byte & 15)]])
+        default: bytes.append(byte)
+        }
+    }
+    bytes.append(0x22)
+    return String(decoding: bytes, as: UTF8.self)
+}
+
+private enum RPCRequest {
+    case account(refreshToken: Bool)
+    case rateLimits
+    case consumeCredit(id: String, key: String)
+    case login
+
+    func message(id: Int) -> String {
+        let method: String
+        let params: String
+        switch self {
+        case let .account(refreshToken):
+            method = "account/read"
+            params = #"{"refreshToken":\#(refreshToken)}"#
+        case .rateLimits:
+            method = "account/rateLimits/read"
+            params = "{}"
+        case let .consumeCredit(credit, key):
+            method = "account/rateLimitResetCredit/consume"
+            params = #"{"creditId":\#(quotedJSONString(credit)),"idempotencyKey":\#(quotedJSONString(key))}"#
+        case .login:
+            method = "account/login/start"
+            params = #"{"type":"chatgpt","useHostedLoginSuccessPage":true,"appBrand":"codex"}"#
+        }
+        return #"{"method":"\#(method)","id":\#(id),"params":\#(params)}"#
+    }
 }
 
 private final class LinePump: @unchecked Sendable {
     private let lock = NSLock()
     private var buffer = Data()
     private var lines: [Data] = []
+    private var linesHead = 0
     private var waiters: [CheckedContinuation<Data?, Never>] = []
     private var isFinished = false
     private let maximumQueuedLines = 256
@@ -100,25 +528,53 @@ private final class LinePump: @unchecked Sendable {
     }
 
     private func consume(_ data: Data) {
+        var deliveries: [(CheckedContinuation<Data?, Never>, Data)] = []
         lock.lock()
-        buffer.append(data)
-        var parsedLines: [Data] = []
-        while let newline = buffer.firstIndex(of: 0x0A) {
-            let line = Data(buffer[..<newline])
-            buffer.removeSubrange(...newline)
-            if !line.isEmpty { parsedLines.append(line) }
+        guard !isFinished else { lock.unlock(); return }
+        // Only scan new bytes. A partial line can span many reads.
+        var start = data.startIndex
+        for newline in data.indices where data[newline] == 0x0A {
+            let fragment = data[start..<newline]
+            start = newline + 1
+            let line: Data
+            if buffer.isEmpty {
+                line = fragment
+            } else {
+                buffer.append(fragment)
+                line = buffer
+                buffer = Data()
+            }
+            guard !line.isEmpty else { continue }
+            if deliveries.count < waiters.count {
+                deliveries.append((waiters[deliveries.count], line))
+            } else {
+                if lines.count - linesHead == maximumQueuedLines { _ = dequeue() }
+                lines.append(line)
+            }
         }
+        buffer.append(data[start...])
+        waiters.removeFirst(deliveries.count)
         lock.unlock()
-        for line in parsedLines {
-            deliver(line)
+        for (waiter, line) in deliveries { waiter.resume(returning: line) }
+    }
+
+    // Called under lock. Release consumed storage immediately and compact in batches.
+    private func dequeue() -> Data? {
+        guard linesHead < lines.count else { return nil }
+        let line = lines[linesHead]
+        lines[linesHead] = Data()
+        linesHead += 1
+        if linesHead == lines.count || linesHead >= maximumQueuedLines {
+            lines.removeFirst(linesHead)
+            linesHead = 0
         }
+        return line
     }
 
     func next() async -> Data? {
         await withCheckedContinuation { continuation in
             lock.lock()
-            if !lines.isEmpty {
-                let line = lines.removeFirst()
+            if let line = dequeue() {
                 lock.unlock()
                 continuation.resume(returning: line)
             } else if isFinished {
@@ -131,32 +587,17 @@ private final class LinePump: @unchecked Sendable {
         }
     }
 
-    private func deliver(_ line: Data) {
-        lock.lock()
-        if !waiters.isEmpty {
-            let waiter = waiters.removeFirst()
-            lock.unlock()
-            waiter.resume(returning: line)
-        } else {
-            if lines.count >= maximumQueuedLines {
-                lines.removeFirst(lines.count - maximumQueuedLines + 1)
-            }
-            lines.append(line)
-            lock.unlock()
-        }
-    }
-
     func finish() {
         lock.lock()
         guard !isFinished else { lock.unlock(); return }
         isFinished = true
         if !buffer.isEmpty {
             lines.append(buffer)
-            buffer.removeAll()
+            buffer = Data()
         }
         let pending = waiters
         waiters.removeAll()
-        let deliveries = pending.map { _ in lines.isEmpty ? nil : lines.removeFirst() }
+        let deliveries = pending.map { _ in dequeue() }
         lock.unlock()
         for (waiter, data) in zip(pending, deliveries) { waiter.resume(returning: data) }
     }
@@ -225,6 +666,53 @@ private final class PipeDrain: @unchecked Sendable {
     }
 }
 
+// The termination handler may fire before a wait is registered. Latch the exit
+// and remove timed-out waiters so escalation never consumes a later notification.
+private final class ProcessExitSignal: @unchecked Sendable {
+    private struct Waiter {
+        let continuation: CheckedContinuation<Bool, Never>
+        let timer: Task<Void, Never>?
+    }
+
+    private let lock = NSLock()
+    private var exited = false
+    private var waiters: [UUID: Waiter] = [:]
+
+    func signal() {
+        lock.lock()
+        exited = true
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        for waiter in pending.values {
+            waiter.timer?.cancel()
+            waiter.continuation.resume(returning: true)
+        }
+    }
+
+    @discardableResult
+    func wait(timeout: Duration? = nil) async -> Bool {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if exited {
+                lock.unlock()
+                continuation.resume(returning: true)
+                return
+            }
+            let id = UUID()
+            let timer = timeout.map { duration in
+                Task {
+                    do { try await Task.sleep(for: duration) } catch { return }
+                    let waiter = lock.withLock { waiters.removeValue(forKey: id) }
+                    waiter?.continuation.resume(returning: false)
+                }
+            }
+            waiters[id] = Waiter(continuation: continuation, timer: timer)
+            lock.unlock()
+        }
+    }
+}
+
 private actor JSONRPCSession {
     private static let isolatedArguments = [
         "app-server",
@@ -241,7 +729,7 @@ private actor JSONRPCSession {
     private let errorOutput: FileHandle
     private let pump: LinePump
     private let stderrDrain: PipeDrain
-    private let decoder = JSONDecoder()
+    private let exitSignal = ProcessExitSignal()
     private var didTimeout = false
     private var pendingNotifications: [RPCEnvelope] = []
     private let stopState = SessionStopState()
@@ -256,9 +744,7 @@ private actor JSONRPCSession {
         process.executableURL = executableURL
         process.arguments = Self.isolatedArguments
         if let modelCatalog {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .withoutEscapingSlashes
-            let quotedPath = String(decoding: try encoder.encode(modelCatalog.path), as: UTF8.self)
+            let quotedPath = quotedJSONString(modelCatalog.path)
             process.arguments?.append(contentsOf: ["-c", "model_catalog_json=\(quotedPath)"])
         }
         var environment = inheritedEnvironment
@@ -282,6 +768,7 @@ private actor JSONRPCSession {
         _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1)
         #endif
 
+        process.terminationHandler = { [exitSignal] _ in exitSignal.signal() }
         do {
             try process.run()
         } catch {
@@ -303,29 +790,16 @@ private actor JSONRPCSession {
     var isRunning: Bool { process.isRunning && !didStop }
 
     func initialize(timeout: Duration, clientVersion: String) async throws {
-        try await send([
-            "method": "initialize",
-            "id": 0,
-            "params": [
-                "clientInfo": [
-                    "name": "codex_account_switcher",
-                    "title": "Codex Account Switcher",
-                    "version": clientVersion,
-                ],
-            ],
-        ], timeout: timeout)
+        let version = quotedJSONString(clientVersion)
+        let info = #"{"name":"codex_account_switcher","title":"Codex Account Switcher","version":\#(version)}"#
+        try await send(#"{"method":"initialize","id":0,"params":{"clientInfo":\#(info)}}"#, timeout: timeout)
         _ = try await response(id: 0, timeout: timeout)
-        try await send(["method": "initialized", "params": [:]], timeout: timeout)
+        try await send(#"{"method":"initialized","params":{}}"#, timeout: timeout)
     }
 
-    func request(
-        method: String,
-        id: Int,
-        params: [String: Any] = [:],
-        timeout: Duration
-    ) async throws -> JSONValue {
+    func request(_ request: RPCRequest, id: Int, timeout: Duration) async throws -> JSONValue {
         try Task.checkCancellation()
-        try await send(["method": method, "id": id, "params": params], timeout: timeout)
+        try await send(request.message(id: id), timeout: timeout)
         let envelope = try await response(id: id, timeout: timeout)
         guard let result = envelope.result else { throw CodexClientError.malformedResponse }
         return result
@@ -348,20 +822,16 @@ private actor JSONRPCSession {
         pump.finish()
         stderrDrain.finish()
         let process = process
+        let exitSignal = exitSignal
         return await stopState.stop(isRunning: { process.isRunning }) {
-            if process.isRunning { process.terminate() }
-            for _ in 0..<100 {
-                if !process.isRunning { return true }
-                try? await Task.sleep(for: .milliseconds(20))
-            }
+            guard process.isRunning else { return true }
+            process.terminate()
+            if await exitSignal.wait(timeout: .seconds(2)) { return true }
+            guard process.isRunning else { return true }
             #if canImport(Darwin) || canImport(Glibc)
-            if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
+            _ = kill(process.processIdentifier, SIGKILL)
             #endif
-            for _ in 0..<50 {
-                if !process.isRunning { return true }
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-            return !process.isRunning
+            return await exitSignal.wait(timeout: .seconds(1)) || !process.isRunning
         }
     }
 
@@ -386,12 +856,7 @@ private actor JSONRPCSession {
         defer { timeoutTask.cancel() }
 
         while let line = await pump.next() {
-            let message: RPCEnvelope
-            do {
-                message = try decoder.decode(RPCEnvelope.self, from: line)
-            } catch {
-                throw CodexClientError.malformedResponse
-            }
+            let message = try FastJSONParser.envelope(from: line)
             if predicate(message) {
                 if let error = message.error {
                     throw CodexClientError.remoteError(code: error.code, message: error.message)
@@ -411,11 +876,8 @@ private actor JSONRPCSession {
         await stop()
     }
 
-    private func send(_ object: [String: Any], timeout: Duration) async throws {
-        guard JSONSerialization.isValidJSONObject(object) else {
-            throw CodexClientError.malformedResponse
-        }
-        var data = try JSONSerialization.data(withJSONObject: object)
+    private func send(_ message: String, timeout: Duration) async throws {
+        var data = Data(message.utf8)
         data.append(0x0A)
         do {
             try input.write(contentsOf: data)
@@ -570,7 +1032,7 @@ public struct CodexExecutableLocator: Sendable {
         return try finalizeLaunchConfiguration(environment: environment, requireDirectExecutable: requireDirectExecutable)
     }
 
-    private func finalizeLaunchConfiguration(
+    fileprivate func finalizeLaunchConfiguration(
         environment: [String: String],
         requireDirectExecutable: Bool
     ) throws -> (executable: URL, environment: [String: String]) {
@@ -622,54 +1084,50 @@ public struct CodexExecutableLocator: Sendable {
         shell.standardError = FileHandle.nullDevice
 
         let drain = PipeDrain(handle: handle)
-        let state = ShellRunState()
-        let timeoutTask = Task {
-            do { try await Task.sleep(for: timeout) } catch { return }
-            state.markTimedOut()
-            drain.finish()
-            Self.terminateProcessTreeAware(shell)
-        }
-        defer { timeoutTask.cancel() }
-
-        return try await withTaskCancellationHandler {
-            let status: Int32 = try await withCheckedThrowingContinuation { continuation in
-                guard state.beginLaunch(continuation: continuation) else {
-                    drain.finish()
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                shell.terminationHandler = { finished in
-                    state.complete(with: .success(finished.terminationStatus))
-                }
+        let exit = ProcessExitSignal()
+        shell.terminationHandler = { _ in exit.signal() }
+        return try await withThrowingTaskGroup(of: (String, String).self) { group in
+            group.addTask {
+                try Task.checkCancellation()
                 do {
                     try shell.run()
                 } catch {
-                    shell.terminationHandler = nil
                     drain.finish()
-                    state.complete(with: .failure(CodexClientError.processLaunchFailed(error.localizedDescription)))
+                    throw CodexClientError.processLaunchFailed(error.localizedDescription)
+                }
+                // Installation after run also covers cancellation during launch.
+                return try await withTaskCancellationHandler {
+                    await exit.wait()
+                    let bytes = await drain.data()
+                    try Task.checkCancellation()
+                    return try parseShellFields(bytes, status: shell.terminationStatus)
+                } onCancel: {
+                    drain.finish()
+                    Task { await terminateProcessTreeAware(shell, exit: exit) }
                 }
             }
-            if state.didTimeOut { throw CodexClientError.timeout }
-            try Task.checkCancellation()
-            let bytes = await drain.data()
-            if state.didTimeOut { throw CodexClientError.timeout }
-            try Task.checkCancellation()
-            return try parseShellFields(bytes, status: status)
-        } onCancel: {
-            state.markCancelled()
-            drain.finish()
-            Task.detached { Self.terminateProcessTreeAware(shell) }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                throw CodexClientError.timeout
+            }
+            defer { group.cancelAll() }
+            do {
+                let fields = try await group.next()!
+                try Task.checkCancellation()
+                return fields
+            } catch {
+                try Task.checkCancellation()
+                throw error
+            }
         }
     }
 
-    private static func terminateProcessTreeAware(_ process: Process) {
+    private static func terminateProcessTreeAware(_ process: Process, exit: ProcessExitSignal) async {
         guard process.isRunning else { return }
         process.terminate()
-        let deadline = ContinuousClock.now + .milliseconds(100)
-        while process.isRunning, ContinuousClock.now < deadline {
-            Thread.sleep(forTimeInterval: 0.01)
+        if await !exit.wait(timeout: .milliseconds(100)), process.isRunning {
+            _ = kill(process.processIdentifier, SIGKILL)
         }
-        if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
     }
     #endif
 
@@ -783,84 +1241,92 @@ public struct CodexExecutableLocator: Sendable {
     }
 }
 
-#if !os(Windows)
-private final class ShellRunState: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Int32, any Error>?
-    private var timedOut = false
-    private var cancelled = false
-
-    var didTimeOut: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return timedOut
-    }
-
-    func markTimedOut() {
-        lock.lock()
-        timedOut = true
-        lock.unlock()
-    }
-
-    func markCancelled() {
-        lock.lock()
-        cancelled = true
-        lock.unlock()
-    }
-
-    func beginLaunch(continuation: CheckedContinuation<Int32, any Error>) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if cancelled { return false }
-        self.continuation = continuation
-        return true
-    }
-
-    func complete(with result: Result<Int32, any Error>) {
-        lock.lock()
-        let pending = continuation
-        continuation = nil
-        lock.unlock()
-        pending?.resume(with: result)
-    }
-}
-#endif
-
 private actor LaunchConfigurationCache {
     private struct Entry {
         let executable: URL
         let environment: [String: String]
+        let profileEnvironment: [String: String]
         let resolvedAt: ContinuousClock.Instant
     }
 
     private var cached: Entry?
+    private var inFlight: Task<Void, Never>?
+    private var waiters: [UUID: CheckedContinuation<Entry, any Error>] = [:]
     private let ttl: Duration = .seconds(300)
 
     func resolve(
         using locator: CodexExecutableLocator,
-        environment: [String: String]? = nil,
-        requireDirectExecutable: Bool
+        environment: [String: String]?,
+        requireDirectExecutable: Bool,
+        profileOnly: Bool
     ) async throws -> (executable: URL, environment: [String: String]) {
-        if locator.explicitURL != nil {
-            return try await locator.launchConfigurationAsync(
+        try Task.checkCancellation()
+        if environment != nil || locator.explicitURL != nil {
+            let launch = try await locator.launchConfigurationAsync(
                 environment: environment ?? ProcessInfo.processInfo.environment,
                 requireDirectExecutable: requireDirectExecutable
             )
+            return (launch.executable, profileOnly ? CodexClient.profileEnvironment(launch.environment) : launch.environment)
         }
-        if !requireDirectExecutable,
-           let cached,
-           ContinuousClock.now - cached.resolvedAt < ttl,
-           locator.isExecutable(cached.executable.path) {
-            return (cached.executable, cached.environment)
+
+        let entry: Entry
+        if let cached, ContinuousClock.now - cached.resolvedAt < ttl, locator.isExecutable(cached.executable.path) {
+            entry = cached
+        } else {
+            do {
+                entry = try await sharedResolution(using: locator)
+            } catch {
+                try Task.checkCancellation()
+                throw error
+            }
+            try Task.checkCancellation()
         }
-        let fresh = try await locator.launchConfigurationAsync(
-            environment: environment ?? ProcessInfo.processInfo.environment,
-            requireDirectExecutable: requireDirectExecutable
-        )
-        if !requireDirectExecutable {
-            cached = Entry(executable: fresh.executable, environment: fresh.environment, resolvedAt: .now)
+        // A symlink or wrapper may have been replaced since the ordinary launch.
+        // Credential renewal always revalidates the native binary using the cached login PATH.
+        let executable = requireDirectExecutable
+            ? try locator.finalizeLaunchConfiguration(environment: entry.environment, requireDirectExecutable: true).executable
+            : entry.executable
+        return (executable, profileOnly ? entry.profileEnvironment : entry.environment)
+    }
+
+    private func sharedResolution(using locator: CodexExecutableLocator) async throws -> Entry {
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                waiters[id] = continuation
+                guard inFlight == nil else { return }
+                inFlight = Task {
+                    let result: Result<Entry, any Error>
+                    do {
+                        let launch = try await locator.launchConfigurationAsync()
+                        let entry = Entry(executable: launch.executable, environment: launch.environment,
+                                          profileEnvironment: CodexClient.profileEnvironment(launch.environment),
+                                          resolvedAt: .now)
+                        result = .success(entry)
+                    } catch { result = .failure(error) }
+                    // The last waiter may have cancelled and a new flight started.
+                    guard !Task.isCancelled else { return }
+                    if case let .success(entry) = result { cached = entry }
+                    let pending = waiters
+                    waiters.removeAll()
+                    inFlight = nil
+                    for waiter in pending.values { waiter.resume(with: result) }
+                }
+            }
+        } onCancel: { Task { await self.cancelWaiter(id) } }
+    }
+
+    private func cancelWaiter(_ id: UUID) {
+        guard let waiter = waiters.removeValue(forKey: id) else { return }
+        if waiters.isEmpty {
+            inFlight?.cancel()
+            inFlight = nil
         }
-        return fresh
+        waiter.resume(throwing: CancellationError())
     }
 }
 
@@ -954,12 +1420,7 @@ public struct CodexClient: AccountClient {
 
     public func readIdentity(profileHome: URL) async throws -> AccountIdentity {
         let result = try await withSession(profileHome: profileHome, useProfileAuthenticationOnly: true) { session in
-            try await session.request(
-                method: "account/read",
-                id: 1,
-                params: ["refreshToken": false],
-                timeout: requestTimeout
-            )
+            try await session.request(.account(refreshToken: false), id: 1, timeout: requestTimeout)
         }
         return try parseIdentity(result, profileHome: profileHome)
     }
@@ -971,12 +1432,12 @@ public struct CodexClient: AccountClient {
         let baseEnvironment = baseEnvironment
         let result = try await worker.read(
             resolveLaunch: {
-                let launch = try await launchCache.resolve(
+                try await launchCache.resolve(
                     using: locator,
                     environment: baseEnvironment,
-                    requireDirectExecutable: false
+                    requireDirectExecutable: false,
+                    profileOnly: true
                 )
-                return (launch.executable, Self.profileEnvironment(launch.environment))
             },
             timeout: requestTimeout,
             clientVersion: clientVersion
@@ -1015,8 +1476,7 @@ public struct CodexClient: AccountClient {
         let result = try await worker.withStoppedSession {
             try await withSession(profileHome: profileHome, requireDirectExecutable: true,
                                   useProfileAuthenticationOnly: true) { session in
-                try await session.request(method: "account/read", id: 1,
-                                          params: ["refreshToken": true], timeout: requestTimeout)
+                try await session.request(.account(refreshToken: true), id: 1, timeout: requestTimeout)
             }
         }
         return try parseIdentity(result, profileHome: profileHome)
@@ -1027,8 +1487,7 @@ public struct CodexClient: AccountClient {
         let result = try await worker.withStoppedSession {
             try await withSession(profileHome: profileHome, useProfileAuthenticationOnly: true) { session in
                 try await session.request(
-                    method: "account/rateLimitResetCredit/consume", id: 1,
-                    params: ["creditId": creditID, "idempotencyKey": idempotencyKey],
+                    .consumeCredit(id: creditID, key: idempotencyKey), id: 1,
                     timeout: requestTimeout
                 )
             }
@@ -1043,13 +1502,7 @@ public struct CodexClient: AccountClient {
     public func login(profileHome: URL) async throws -> AccountIdentity {
         try await withSession(profileHome: profileHome) { session in
             let start = try await session.request(
-                method: "account/login/start",
-                id: 1,
-                params: [
-                    "type": "chatgpt",
-                    "useHostedLoginSuccessPage": true,
-                    "appBrand": "codex",
-                ],
+                .login, id: 1,
                 timeout: requestTimeout
             )
             guard let authURLString = start["authUrl"]?.stringValue,
@@ -1068,12 +1521,7 @@ public struct CodexClient: AccountClient {
                     completion["error"]?.stringValue ?? "The sign-in did not complete."
                 )
             }
-            let identityValue = try await session.request(
-                method: "account/read",
-                id: 2,
-                params: ["refreshToken": false],
-                timeout: requestTimeout
-            )
+            let identityValue = try await session.request(.account(refreshToken: false), id: 2, timeout: requestTimeout)
             return try parseIdentity(identityValue, profileHome: profileHome)
         }
     }
@@ -1101,13 +1549,11 @@ public struct CodexClient: AccountClient {
         let launch = try await launchCache.resolve(
             using: locator,
             environment: baseEnvironment,
-            requireDirectExecutable: requireDirectExecutable
+            requireDirectExecutable: requireDirectExecutable,
+            profileOnly: useProfileAuthenticationOnly
         )
-        let environment = useProfileAuthenticationOnly
-            ? Self.profileEnvironment(launch.environment)
-            : launch.environment
         let session = try JSONRPCSession(executableURL: launch.executable, profileHome: profileHome,
-                                         environment: environment)
+                                         environment: launch.environment)
         return try await withTaskCancellationHandler {
             do {
                 try Task.checkCancellation()
@@ -1126,20 +1572,20 @@ public struct CodexClient: AccountClient {
         }
     }
 
+    private static let profileOverrides: Set<String> = [
+        "CODEX_API_KEY",
+        "CODEX_ACCESS_TOKEN",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_FEDERATION_RULE_ID",
+        "OPENAI_IDENTITY_TOKEN_FILE",
+        "CODEX_SQLITE_HOME",
+        "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
+        "CODEX_REVOKE_TOKEN_URL_OVERRIDE",
+    ]
+
     static func profileEnvironment(_ environment: [String: String]) -> [String: String] {
-        // Isolate saved-profile RPCs from inherited credential or endpoint overrides.
-        let overrides: Set<String> = [
-            "CODEX_API_KEY",
-            "CODEX_ACCESS_TOKEN",
-            "OPENAI_API_KEY",
-            "OPENAI_BASE_URL",
-            "OPENAI_FEDERATION_RULE_ID",
-            "OPENAI_IDENTITY_TOKEN_FILE",
-            "CODEX_SQLITE_HOME",
-            "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
-            "CODEX_REVOKE_TOKEN_URL_OVERRIDE",
-        ]
-        return environment.filter { !overrides.contains($0.key.uppercased()) }
+        environment.filter { !profileOverrides.contains($0.key.uppercased()) }
     }
 
     private func parseIdentity(_ value: JSONValue, profileHome: URL) throws -> AccountIdentity {
@@ -1228,7 +1674,7 @@ private actor UsageSessions {
     }
 
     private func shouldUseModelCatalog(for executable: URL) -> Bool {
-        !rejectedCatalogExecutables.contains(ExecutableFingerprint(url: executable))
+        rejectedCatalogExecutables.isEmpty || !rejectedCatalogExecutables.contains(ExecutableFingerprint(url: executable))
     }
 
     private func markModelCatalogRejected(for executable: URL) {
@@ -1264,6 +1710,14 @@ private actor UsageSessions {
     }
 }
 
+private protocol AnyQueuedTask: Sendable {
+    func wait() async
+}
+
+extension Task: AnyQueuedTask {
+    func wait() async { _ = await result }
+}
+
 private actor UsageSession {
     private static let modelCatalogFilename = "switcher-quota-model-catalog.json"
 
@@ -1296,7 +1750,7 @@ private actor UsageSession {
     private var session: JSONRPCSession?
     private var credential: Data?
     private var executable: URL?
-    private var tail: Task<Void, Never>?
+    private var tail: (any AnyQueuedTask)?
     private var idleTask: Task<Void, Never>?
     private var generation = 0
     private var nextID = 1
@@ -1321,11 +1775,11 @@ private actor UsageSession {
     ) async throws -> JSONValue {
         let previous = tail
         let task = Task {
-            await previous?.value
+            await previous?.wait()
             try Task.checkCancellation()
             return try await self.performRead(resolveLaunch: resolveLaunch, timeout: timeout, clientVersion: clientVersion)
         }
-        tail = Task { _ = await task.result }
+        tail = task
         return try await withTaskCancellationHandler {
             try await task.value
         } onCancel: { task.cancel() }
@@ -1334,34 +1788,34 @@ private actor UsageSession {
     func stop() async throws {
         let previous = tail
         let task = Task {
-            await previous?.value
+            await previous?.wait()
             try await self.close()
         }
-        tail = Task { _ = await task.result }
+        tail = task
         try await task.value
     }
 
     func withStoppedSession<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
         let previous = tail
         let task = Task {
-            await previous?.value
+            await previous?.wait()
             try Task.checkCancellation()
             guard !self.retired else { throw CodexClientError.connectionClosed }
             try await self.close()
             return try await operation()
         }
-        tail = Task { _ = await task.result }
+        tail = task
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
     func retire() async throws {
         let previous = tail
         let task = Task {
-            await previous?.value
+            await previous?.wait()
             try await self.close()
             self.retired = true
         }
-        tail = Task { _ = await task.result }
+        tail = task
         try await task.value
     }
 
@@ -1394,8 +1848,7 @@ private actor UsageSession {
         do {
             currentCredential = try readCredential()
         } catch {
-            try await close()
-            throw error
+            try await cleanup(after: error)
         }
         // Only tear down or resolve launch configuration when opening/replacing a session.
         if let existing = session {
@@ -1447,7 +1900,7 @@ private actor UsageSession {
         do {
             let value = try await withTaskCancellationHandler {
                 try Task.checkCancellation()
-                return try await session.request(method: "account/rateLimits/read", id: id, timeout: timeout)
+                return try await session.request(.rateLimits, id: id, timeout: timeout)
             } onCancel: { Task { await session.stop() } }
             generation += 1
             let token = generation
@@ -1489,7 +1942,7 @@ private actor UsageSession {
         if (try? Data(contentsOf: catalog)) != Self.modelCatalog {
             #if os(Windows)
             let writeError = Self.modelCatalog.withUnsafeBytes { buffer in
-                switcher_atomic_write(catalog.path, buffer.baseAddress, buffer.count)
+                switcher_atomic_write(catalog.path, buffer.baseAddress, buffer.count, 1)
             }
             guard writeError == 0 else {
                 throw NSError(domain: "CodexAccountSwitcher.Windows", code: Int(writeError), userInfo: [
@@ -1520,17 +1973,32 @@ private actor UsageSession {
 
     private func readCredential() throws -> Data? {
         let url = home.appendingPathComponent("auth.json")
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return try Data(contentsOf: url)
+        do {
+            return try Data(contentsOf: url)
+        } catch let error as NSError where Self.isMissingFileError(error) {
+            return nil
+        }
+    }
+
+    private static func isMissingFileError(_ error: NSError) -> Bool {
+        if error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
+            return true
+        }
+        #if !os(Windows)
+        if error.domain == NSPOSIXErrorDomain && error.code == Int(POSIXError.Code.ENOENT.rawValue) {
+            return true
+        }
+        #endif
+        return false
     }
 
     private func expire(generation token: Int) async {
         let previous = tail
         let task = Task {
-            await previous?.value
+            await previous?.wait()
             if self.generation == token { try await self.close() }
         }
-        tail = Task { _ = await task.result }
+        tail = task
         _ = await task.result
     }
 }

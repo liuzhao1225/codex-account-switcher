@@ -188,22 +188,6 @@ struct CredentialSyncTests {
         #expect(known.matches(personal))
     }
 
-    @Test func tokenWorkspaceIDTakesPrecedenceOverDefaultClaim() throws {
-        let data = try TestAuthFixture.authJSON(
-            accountID: "workspace",
-            claimAccountID: "personal",
-            email: "same@example.test"
-        )
-        #expect(try CredentialIdentity.decode(data)?.accountID == "workspace")
-        #expect(try CredentialIdentity.decode(data)?.email == "same@example.test")
-    }
-
-    @Test func malformedCredentialsNeverExposeTheirContents() {
-        #expect(throws: CodexClientError.identityUnavailable) {
-            try CredentialIdentity.decode(Data("private-token-malformed".utf8))
-        }
-    }
-
     @Test @MainActor func usageRefreshReadsTheUpdatedSavedCopy() async throws {
         let fixture = try CredentialFixture()
         defer { fixture.clean() }

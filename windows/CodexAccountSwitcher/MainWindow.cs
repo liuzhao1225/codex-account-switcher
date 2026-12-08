@@ -67,7 +67,17 @@ public sealed class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         MaxHeight = SystemParameters.WorkArea.Height - 24;
         client.Changed += OnExternalChanged; this.native.Changed += OnExternalChanged;
-        IsVisibleChanged += (_, _) => { if (IsVisible) stalenessTimer.Start(); else stalenessTimer.Stop(); };
+        IsVisibleChanged += (_, _) => {
+            if (IsVisible) {
+                stalenessTimer.Start();
+                if (pendingBackgroundRender) {
+                    pendingBackgroundRender = false;
+                    Render(preserveScroll: true);
+                }
+            } else {
+                stalenessTimer.Stop();
+            }
+        };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !IsBusy && page != "accounts") { Navigate(page is "remove" or "note" ? "manage" : "accounts"); e.Handled = true; } };
         Closing += (_, e) => {
             if (closingForExit) return;
@@ -83,7 +93,7 @@ public sealed class MainWindow : Window
     private void OnExternalChanged()
     {
         if (page == "note") return;
-        if (isDragging || activeComboBoxes.Any(box => box.IsDropDownOpen)) {
+        if (!IsVisible || isDragging || activeComboBoxes.Any(box => box.IsDropDownOpen)) {
             pendingBackgroundRender = true;
             return;
         }
@@ -131,6 +141,7 @@ public sealed class MainWindow : Window
 
     private void Render(bool preserveScroll = false)
     {
+        pendingBackgroundRender = false;
         var previousOffset = preserveScroll ? scrollViewer?.VerticalOffset ?? 0 : 0;
         activeComboBoxes.Clear();
         var body = new StackPanel();

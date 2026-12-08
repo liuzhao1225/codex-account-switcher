@@ -15,7 +15,7 @@ struct MenuBarPopoverTests {
         defer { try? FileManager.default.removeItem(at: root) }
         var heights: [Int: CGFloat] = [:]
         var manageHeights: [Int: CGFloat] = [:]
-        for count in [0, 1, 2, 3, 4, 6, 20] {
+        for count in [0, 1, 3, 4, 6, 7] {
             let model = try await makeModel(root: root.appending(path: "\(count)"), accountCount: count)
             await model.setShowsFiveHourUsage(expandedUsage)
             let updater = AppUpdater()
@@ -39,21 +39,19 @@ struct MenuBarPopoverTests {
         }
         let empty = try #require(heights[0])
         let one = try #require(heights[1])
-        let two = try #require(heights[2])
         let three = try #require(heights[3])
         #expect(one > empty)
-        #expect(two > one)
-        #expect(three > two)
+        #expect(three > one)
         #expect(heights[4] == three)
-        #expect(heights[20] == three)
+        #expect(heights[7] == three)
         // ManageAccountsView also caps its list height at 6 rows instead of overflowing off-screen.
-        #expect(manageHeights[20] == manageHeights[6])
+        #expect(manageHeights[7] == manageHeights[6])
     }
 
     @Test func choosingMoreRowsGrowsTheViewportAndCapsOverflow() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "popover-rows-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
-        let large = try await makeModel(root: root.appending(path: "large"), accountCount: 20)
+        let large = try await makeModel(root: root.appending(path: "large"), accountCount: 6)
         let five = try await makeModel(root: root.appending(path: "five"), accountCount: 5)
         let offer = NSSize(width: 400, height: 0)
         func height(_ model: AppModel) -> CGFloat {

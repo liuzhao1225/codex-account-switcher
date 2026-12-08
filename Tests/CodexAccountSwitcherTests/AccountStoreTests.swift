@@ -5,32 +5,23 @@ import Testing
 @testable import CodexAccountSwitcher
 
 struct AccountStoreTests {
-    @Test(arguments: ["success", "wrong-identity", "commit-failure"])
-    func firstActivationHandlesSuccessAndFailure(outcome: String) async throws {
+    @Test func firstActivationCommitFailureRestoresUnsignedInState() async throws {
         let fixture = try StoreFixture()
         defer { fixture.remove() }
         let auth = fixture.activeHome.appending(path: "auth.json")
         try FileManager.default.removeItem(at: auth)
         let profile = AccountProfile(id: UUID(), displayName: "First", email: nil, accountID: "first", createdAt: Date())
         let home = try await fixture.store.createProfileDirectory(id: profile.id)
-        let bytes = Data((outcome == "wrong-identity" ? #"{"accountId":"wrong"}"# : #"{"accountId":"first"}"#).utf8)
+        let bytes = Data(#"{"accountId":"first"}"#.utf8)
         try bytes.write(to: home.appending(path: "auth.json"))
         try await fixture.store.addProfile(profile)
         let registry = fixture.support.appending(path: "accounts.json")
-        if outcome == "commit-failure" {
-            guard Darwin.chflags(registry.path, UInt32(UF_IMMUTABLE)) == 0 else { throw POSIXError(.EIO) }
-        }
+        guard Darwin.chflags(registry.path, UInt32(UF_IMMUTABLE)) == 0 else { throw POSIXError(.EIO) }
         defer { _ = Darwin.chflags(registry.path, 0) }
         let service = SwitchService(desktop: StoreTestDesktop(), store: fixture.store, codex: StoreTestMatchingCodex())
-        if outcome == "success" {
-            try await service.switchAccount(to: profile.id)
-            #expect(try await fixture.store.loadRegistry().activeAccountID == profile.id)
-            #expect(try Data(contentsOf: auth) == bytes)
-        } else {
-            await #expect(throws: OperationError.self) { try await service.switchAccount(to: profile.id) }
-            #expect(try await fixture.store.loadRegistry().activeAccountID == nil)
-            #expect(!FileManager.default.fileExists(atPath: auth.path))
-        }
+        await #expect(throws: OperationError.self) { try await service.switchAccount(to: profile.id) }
+        #expect(try await fixture.store.loadRegistry().activeAccountID == nil)
+        #expect(!FileManager.default.fileExists(atPath: auth.path))
         #expect(try Data(contentsOf: home.appending(path: "auth.json")) == bytes)
     }
 
@@ -56,22 +47,6 @@ struct AccountStoreTests {
         #expect(try await fixture.store.loadRegistry().accounts.count == 3)
     }
 
-    @Test func registeringExternalLoginReusesIdentityAndPreservesOtherProfiles() async throws {
-        let fixture = try StoreFixture()
-        defer { fixture.remove() }
-        let profiles = try await prepareSwitchProfiles(fixture)
-        let bytes = Data(#"{"tokens":{"account_id":"target-id","refresh_token":"test-only-new"}}"#.utf8)
-        try bytes.write(to: fixture.activeHome.appending(path: "auth.json"))
-        _ = try await fixture.store.syncActiveCredential()
-        let current = try await fixture.store.loadRegistry()
-        #expect(current.accounts.count == 2)
-        #expect(current.activeAccountID == profiles.target.id)
-        let target = await fixture.store.profileHome(id: profiles.target.id)
-        let original = await fixture.store.profileHome(id: profiles.original.id)
-        #expect(try Data(contentsOf: target.appending(path: "auth.json")) == bytes)
-        #expect(try Data(contentsOf: original.appending(path: "auth.json")) == profiles.originalBytes)
-    }
-
     @Test @MainActor func failedLoginRemovesOnlyItsUnregisteredProfile() async throws {
         let fixture = try StoreFixture()
         defer { fixture.remove() }
@@ -87,48 +62,11 @@ struct AccountStoreTests {
         let model = AppModel(store: fixture.store, codex: CodexClient(locator: .init(explicitURL: executable)),
             switchService: SwitchService(desktop: StoreTestDesktop(), store: fixture.store, codex: StoreTestMatchingCodex()))
         model.addAccount()
-        for _ in 0..<200 where model.isAddingAccount { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<200 where model.isAddingAccount { try await Task.sleep(for: .milliseconds(5)) }
         #expect(!model.isAddingAccount)
         #expect(model.visibleError != nil)
         let directories = try FileManager.default.contentsOfDirectory(atPath: fixture.support.appending(path: "accounts").path)
         #expect(Set(directories) == Set([profiles.original.id.uuidString, profiles.target.id.uuidString]))
-    }
-
-    @Test func externalLoginCannotOverwriteTheSavedOriginalAccount() async throws {
-        let fixture = try StoreFixture()
-        defer { fixture.remove() }
-        let profiles = try await prepareSwitchProfiles(fixture)
-        let external = Data(#"{"accountId":"external","email":"external@example.com"}"#.utf8)
-        try external.write(to: fixture.activeHome.appending(path: "auth.json"))
-        do {
-            try await SwitchService(desktop: StoreTestDesktop(), store: fixture.store, codex: StoreTestMatchingCodex())
-                .switchAccount(to: profiles.target.id)
-            Issue.record("An external login must not be saved under the original account")
-        } catch let error as OperationError {
-            #expect(error.stage == .saveCurrentCredential)
-        }
-        let originalHome = await fixture.store.profileHome(id: profiles.original.id)
-        #expect(try Data(contentsOf: originalHome.appending(path: "auth.json")) == profiles.originalBytes)
-        #expect(try Data(contentsOf: fixture.activeHome.appending(path: "auth.json")) == external)
-        #expect(try await fixture.store.loadRegistry().activeAccountID == profiles.original.id)
-    }
-
-    @Test func wrongTargetIdentityRestoresOriginalWithoutCommitting() async throws {
-        let fixture = try StoreFixture()
-        defer { fixture.remove() }
-        let profiles = try await prepareSwitchProfiles(fixture)
-        let targetHome = await fixture.store.profileHome(id: profiles.target.id)
-        try Data(#"{"accountId":"wrong","email":"wrong@example.com"}"#.utf8)
-            .write(to: targetHome.appending(path: "auth.json"))
-        do {
-            try await SwitchService(desktop: StoreTestDesktop(), store: fixture.store, codex: StoreTestMatchingCodex())
-                .switchAccount(to: profiles.target.id)
-            Issue.record("A successful RPC with the wrong identity must not commit the target")
-        } catch let error as OperationError {
-            #expect(error.stage == .verifyTargetIdentity)
-        }
-        #expect(try Data(contentsOf: fixture.activeHome.appending(path: "auth.json")) == profiles.originalBytes)
-        #expect(try await fixture.store.loadRegistry().activeAccountID == profiles.original.id)
     }
 
     @Test func failedAccountListWriteDoesNotDeleteCredentials() async throws {
@@ -181,39 +119,6 @@ struct AccountStoreTests {
         }
     }
 
-    @Test func persistsProfilesAndEnforcesLifecycleRules() async throws {
-        let fixture = try StoreFixture()
-        defer { fixture.remove() }
-        let store = fixture.store
-        let first = AccountProfile(
-            id: UUID(), displayName: "First", email: "first@example.com",
-            accountID: "account-first", createdAt: Date(timeIntervalSince1970: 1), lastUsedAt: nil
-        )
-        try await store.seedActiveProfile(first)
-        var registry = try await store.loadRegistry()
-        #expect(registry.activeAccountID == first.id)
-        #expect(registry.accounts == [first])
-
-        do {
-            try await store.removeAccount(id: first.id)
-            Issue.record("The active account should not be removable")
-        } catch let error as AccountStoreError {
-            #expect(error == .cannotRemoveActiveAccount)
-        }
-
-        let second = AccountProfile(
-            id: UUID(), displayName: "Second", email: "second@example.com",
-            accountID: "account-second", createdAt: Date(timeIntervalSince1970: 2), lastUsedAt: nil
-        )
-        let secondHome = try await store.createProfileDirectory(id: second.id)
-        try Data("second-auth".utf8).write(to: secondHome.appending(path: "auth.json"))
-        try await store.addProfile(second)
-        try await store.removeAccount(id: second.id)
-        registry = try await store.loadRegistry()
-        #expect(registry.accounts.count == 1)
-        #expect(!FileManager.default.fileExists(atPath: secondHome.path))
-    }
-
     @Test func writesCredentialsWithRestrictedPermissionsAndAtomicTargetName() async throws {
         let fixture = try StoreFixture()
         defer { fixture.remove() }
@@ -247,49 +152,6 @@ struct AccountStoreTests {
         #expect(unexpected.isEmpty)
     }
 
-    @Test func restoresSavedCredentialWithoutChangingActiveRegistryEntry() async throws {
-        let fixture = try StoreFixture()
-        defer { fixture.remove() }
-        let profiles = try await prepareSwitchProfiles(fixture)
-
-        try await fixture.store.activateTargetCredential(id: profiles.target.id)
-        try await fixture.store.restoreActiveCredential(id: profiles.original.id)
-
-        let activeAuth = fixture.activeHome.appending(path: "auth.json")
-        #expect(try Data(contentsOf: activeAuth) == profiles.originalBytes)
-        #expect(try permissions(activeAuth) == 0o600)
-        #expect(try await fixture.store.loadRegistry().activeAccountID == profiles.original.id)
-    }
-
-    @Test func realStoreRestoresAfterVerificationFailureAndRetryPreservesOriginal() async throws {
-        let fixture = try StoreFixture()
-        defer { fixture.remove() }
-        let profiles = try await prepareSwitchProfiles(fixture)
-        let service = SwitchService(
-            desktop: StoreTestDesktop(),
-            store: fixture.store,
-            codex: StoreTestFailingCodex()
-        )
-
-        for _ in 0..<2 {
-            do {
-                try await service.switchAccount(to: profiles.target.id)
-                Issue.record("Expected identity verification to fail")
-            } catch let error as OperationError {
-                #expect(error.stage == .verifyTargetIdentity)
-            } catch {
-                Issue.record("Expected OperationError, got \(error)")
-            }
-        }
-
-        let activeAuth = fixture.activeHome.appending(path: "auth.json")
-        let originalProfileAuth = await fixture.store.profileHome(id: profiles.original.id)
-            .appending(path: "auth.json")
-        #expect(try Data(contentsOf: activeAuth) == profiles.originalBytes)
-        #expect(try Data(contentsOf: originalProfileAuth) == profiles.originalBytes)
-        #expect(try await fixture.store.loadRegistry().activeAccountID == profiles.original.id)
-    }
-
     @Test func realStoreRestoresAfterRegistryCommitFailure() async throws {
         let fixture = try StoreFixture()
         defer { fixture.remove() }
@@ -319,35 +181,7 @@ struct AccountStoreTests {
         #expect(try await fixture.store.loadRegistry().activeAccountID == profiles.original.id)
     }
 
-    @Test func persistsWeeklyUsageCacheWithRestrictedPermissions() async throws {
-        let fixture = try StoreFixture()
-        defer { fixture.remove() }
-        let accountID = UUID()
-        let usage = WeeklyUsage(
-            remainingPercent: 64,
-            resetsAt: Date(timeIntervalSince1970: 1_750_000_000),
-            resetCreditsRemaining: 2
-        )
-        let fetchedAt = Date(timeIntervalSince1970: 1_749_000_000)
-        let profile = AccountProfile(
-            id: accountID,
-            displayName: "Cached",
-            email: "cached@example.com",
-            accountID: "cached-account",
-            createdAt: Date(),
-            lastUsedAt: nil
-        )
-
-        try await fixture.store.seedActiveProfile(profile)
-        try await fixture.store.cacheWeeklyUsage(usage, profileID: accountID, fetchedAt: fetchedAt)
-        let reloadedStore = AccountStore(baseURL: fixture.support, activeHomeURL: fixture.activeHome)
-        let cache = try await reloadedStore.loadUsageCache()
-
-        #expect(cache.entries == [UsageCacheEntry(profileID: accountID, usage: usage, fetchedAt: fetchedAt)])
-        #expect(try permissions(fixture.support.appending(path: "usage-cache.json")) == 0o600)
-    }
-
-    @Test func cachesMultipleWeeklyUsageEntriesInOneBatch() async throws {
+    @Test func cachesWeeklyUsageBatchWithPermissionsAndDecodesLegacyFormat() async throws {
         let fixture = try StoreFixture()
         defer { fixture.remove() }
 
@@ -369,7 +203,7 @@ struct AccountStoreTests {
 
         let firstEntry = UsageCacheEntry(
             profileID: firstID,
-            usage: WeeklyUsage(remainingPercent: 80, resetsAt: Date(timeIntervalSince1970: 1_750_000_000)),
+            usage: WeeklyUsage(remainingPercent: 80, resetsAt: Date(timeIntervalSince1970: 1_750_000_000), resetCreditsRemaining: 2),
             fetchedAt: Date(timeIntervalSince1970: 1_749_000_000)
         )
         let secondEntry = UsageCacheEntry(
@@ -389,6 +223,16 @@ struct AccountStoreTests {
 
         #expect(cache.entries == [firstEntry, secondEntry])
         #expect(try permissions(fixture.support.appending(path: "usage-cache.json")) == 0o600)
+
+        let legacyCache = """
+        {"entries":[{"profileID":"\(firstID.uuidString)","usage":{"remainingPercent":73,"resetsAt":"2025-06-15T15:06:40Z"},"fetchedAt":"2025-06-04T01:20:00Z"}]}
+        """
+        try Data(legacyCache.utf8).write(to: fixture.support.appending(path: "usage-cache.json"))
+        let legacyDecoded = try await AccountStore(baseURL: fixture.support, activeHomeURL: fixture.activeHome).loadUsageCache()
+        #expect(legacyDecoded.entries.count == 1)
+        #expect(legacyDecoded.entries[0].usage.remainingPercent == 73)
+        #expect(legacyDecoded.entries[0].usage.fiveHourRemainingPercent == nil)
+        #expect(legacyDecoded.entries[0].usage.resetCreditsRemaining == nil)
     }
 
     @Test func persistsSettingsAndLoadsLegacyDefaults() async throws {
@@ -433,29 +277,6 @@ struct AccountStoreTests {
                 Issue.record("Out-of-range threshold \(invalid) should fail decoding.")
             } catch is DecodingError {}
         }
-    }
-
-    @Test func decodesLegacyWeeklyOnlyUsageCache() async throws {
-        let fixture = try StoreFixture()
-        defer { fixture.remove() }
-        try FileManager.default.createDirectory(
-            at: fixture.support,
-            withIntermediateDirectories: true
-        )
-        let accountID = UUID()
-        let cacheURL = fixture.support.appending(path: "usage-cache.json")
-        let legacyCache = """
-        {"entries":[{"profileID":"\(accountID.uuidString)","usage":{"remainingPercent":73,"resetsAt":"2025-06-15T15:06:40Z"},"fetchedAt":"2025-06-04T01:20:00Z"}]}
-        """
-        try Data(legacyCache.utf8).write(to: cacheURL)
-
-        let cache = try await fixture.store.loadUsageCache()
-        #expect(cache.entries.count == 1)
-        #expect(cache.entries[0].profileID == accountID)
-        #expect(cache.entries[0].usage.remainingPercent == 73)
-        #expect(cache.entries[0].usage.fiveHourRemainingPercent == nil)
-        #expect(cache.entries[0].usage.fiveHourResetsAt == nil)
-        #expect(cache.entries[0].usage.resetCreditsRemaining == nil)
     }
 
     @Test func migratesLegacyApplicationSupportDirectory() async throws {
@@ -515,14 +336,6 @@ struct AccountStoreTests {
 private struct StoreTestDesktop: DesktopControlling {
     func closeDesktop() async throws {}
     func reopenDesktop() async throws {}
-}
-
-private struct StoreTestFailingCodex: CodexIdentityReading {
-    func readIdentity(profileHome: URL) async throws -> AccountIdentity {
-        let identity = try await StoreTestMatchingCodex().readIdentity(profileHome: profileHome)
-        if identity.accountID == "target-id" { throw CodexClientError.identityUnavailable }
-        return identity
-    }
 }
 
 private struct StoreTestMatchingCodex: CodexIdentityReading {

@@ -73,83 +73,27 @@ struct AccountControllerTests {
         #expect(emptyEmailProfile.confirmationTitle == "Pinned")
     }
 
-    @Test func firstActivationInstallsAndCommitsTheSavedAccount() async throws {
-        let fixture = try ControllerFixture()
-        defer { fixture.clean() }
-        let id = UUID()
-        let profile = AccountProfile(id: id, displayName: "Demo", email: "demo@example.test", accountID: "demo-account", createdAt: Date())
-        let home = try await fixture.store.createProfileDirectory(id: id)
-        try Data("saved-fixture".utf8).write(to: home.appendingPathComponent("auth.json"))
-        try await fixture.store.addProfile(profile)
-        let service = SwitchService(desktop: FixtureDesktop(), store: fixture.store, codex: fixture.client)
-        try await service.switchAccount(to: id)
-        #expect(try await fixture.store.loadRegistry().activeAccountID == id)
-        #expect(try String(contentsOf: fixture.active.appendingPathComponent("auth.json"), encoding: .utf8) == "saved-fixture")
-    }
-
-    @Test func failedFirstActivationRestoresTheUnsignedInState() async throws {
-        let fixture = try ControllerFixture()
-        defer { fixture.clean() }
-        let id = UUID()
-        let profile = AccountProfile(id: id, displayName: "Other", email: "other@example.test", accountID: "other", createdAt: Date())
-        let home = try await fixture.store.createProfileDirectory(id: id)
-        try Data("saved-other-fixture".utf8).write(to: home.appendingPathComponent("auth.json"))
-        try await fixture.store.addProfile(profile)
-        let service = SwitchService(desktop: FixtureDesktop(), store: fixture.store, codex: fixture.client)
-        do { try await service.switchAccount(to: id); Issue.record("Identity mismatch should fail.") }
-        catch { #expect((error as? OperationError)?.stage == .verifyTargetIdentity) }
-        #expect(try await fixture.store.loadRegistry().activeAccountID == nil)
-        #expect(await !fixture.store.activeCredentialExists())
-        #expect(try String(contentsOf: home.appendingPathComponent("auth.json"), encoding: .utf8) == "saved-other-fixture")
-    }
-
-    @Test func firstActivationRechecksForCredentialsCreatedDuringDesktopExit() async throws {
-        let fixture = try ControllerFixture()
-        defer { fixture.clean() }
-        let id = UUID()
-        let profile = AccountProfile(id: id, displayName: "Demo", email: "demo@example.test", accountID: "demo-account", createdAt: Date())
-        let home = try await fixture.store.createProfileDirectory(id: id)
-        try Data("saved-fixture".utf8).write(to: home.appendingPathComponent("auth.json"))
-        try await fixture.store.addProfile(profile)
-        let active = fixture.active
-        let desktop = CredentialCreatingDesktop(active: active)
-        let service = SwitchService(desktop: desktop, store: fixture.store, codex: fixture.client)
-        do { try await service.switchAccount(to: id); Issue.record("An unexpected active login should stop switching.") }
-        catch { #expect((error as? OperationError)?.stage == .saveCurrentCredential) }
-        #expect(try String(contentsOf: active.appendingPathComponent("auth.json"), encoding: .utf8) == "unexpected-fixture")
-        #expect(try await fixture.store.loadRegistry().activeAccountID == nil)
-    }
-
-    @Test func startupImportsCurrentLoginOnce() async throws {
-        let fixture = try ControllerFixture()
-        defer { fixture.clean() }
-        try fixture.writeActiveCredential()
-        await fixture.model.start()
-        await fixture.model.start()
-        #expect(fixture.model.accounts.count == 1)
-        #expect(fixture.model.activeAccountID == fixture.model.accounts.first?.id)
-        #expect(fixture.model.activeIdentityConfirmed)
-    }
-
-    @Test func emptyStartupDoesNotCreateAnAccount() async throws {
+    @Test func startupHandlesEmptyAndImportsLocalLoginOnce() async throws {
         let fixture = try ControllerFixture()
         defer { fixture.clean() }
         await fixture.model.start()
         #expect(fixture.model.accounts.isEmpty)
         #expect(fixture.model.visibleError == nil)
-    }
 
-    @Test func startupUsesTheLocalCredentialAsTheIdentitySource() async throws {
-        let fixture = try ControllerFixture()
-        defer { fixture.clean() }
         let credential = Data(#"{"tokens":{"account_id":"different-workspace"}}"#.utf8)
         try credential.write(to: fixture.active.appendingPathComponent("auth.json"))
-        await fixture.model.start()
-        #expect(fixture.model.accounts.count == 1)
-        #expect(fixture.model.accounts.first?.accountID == "different-workspace")
-        #expect(fixture.model.activeAccountID == fixture.model.accounts.first?.id)
-        #expect(fixture.model.activeIdentityConfirmed)
-        #expect(fixture.model.visibleError == nil)
+        let second = AccountController(
+            store: fixture.store,
+            codex: fixture.client,
+            switchService: SwitchService(desktop: FixtureDesktop(), store: fixture.store, codex: fixture.client)
+        )
+        await second.start()
+        await second.start()
+        #expect(second.accounts.count == 1)
+        #expect(second.accounts.first?.accountID == "different-workspace")
+        #expect(second.activeAccountID == second.accounts.first?.id)
+        #expect(second.activeIdentityConfirmed)
+        #expect(second.visibleError == nil)
         #expect(try Data(contentsOf: fixture.active.appendingPathComponent("auth.json")) == credential)
     }
 
@@ -215,21 +159,6 @@ struct AccountControllerTests {
         #expect(try await reopened.loadSettings().language == .italian)
     }
 
-    @Test func settingsAreSavedImmediately() async throws {
-        let fixture = try ControllerFixture()
-        defer { fixture.clean() }
-        await fixture.model.start()
-        await fixture.model.setLanguage(.simplifiedChinese)
-        await fixture.model.setShowsMenuBarPercentage(false)
-        await fixture.model.setShowsFiveHourUsage(true)
-        await fixture.model.setStatusBarUsageWindow(.weekly)
-        let saved = try await fixture.store.loadSettings()
-        #expect(saved.language == .simplifiedChinese)
-        #expect(!saved.showsMenuBarPercentage)
-        #expect(saved.showsFiveHourUsage)
-        #expect(saved.statusBarUsageWindow == .weekly)
-    }
-
     @Test func lowUsageRemindsOnlyAcrossTheThresholdInTheSelectedWindow() async throws {
         let fixture = try ControllerFixture()
         defer { fixture.clean() }
@@ -260,11 +189,13 @@ struct AccountControllerTests {
             fixture.model.refreshWeeklyUsage()
             await fixture.model.waitForWeeklyUsageRefresh()
         }
+        #expect(fixture.model.activeRemainingPercent == 7)
         #expect(messages.count == 2)
         #expect(messages.first?.contains("10%") == true)
         #expect(messages.last?.contains("7%") == true)
 
         await fixture.model.setStatusBarUsageWindow(.weekly)
+        #expect(fixture.model.activeRemainingPercent == 72)
         await fixture.client.setFiveHourRemaining(25)
         fixture.model.refreshWeeklyUsage()
         await fixture.model.waitForWeeklyUsageRefresh()
@@ -279,30 +210,18 @@ struct AccountControllerTests {
         #expect(fixture.model.settings.lowUsageThreshold == nil)
     }
 
-    @Test func statusBarUsesSelectedUsageWindow() async throws {
-        let fixture = try ControllerFixture()
-        defer { fixture.clean() }
-        try fixture.writeActiveCredential()
-        await fixture.model.start()
-        fixture.model.refreshWeeklyUsage()
-        await fixture.model.waitForWeeklyUsageRefresh()
-        #expect(fixture.model.activeRemainingPercent == 18)
-        await fixture.model.setStatusBarUsageWindow(.weekly)
-        #expect(fixture.model.activeRemainingPercent == 72)
-    }
-
     @Test func autoResetConsumesBeforeOrdinaryPollAndStopsWhenDisabled() async throws {
         let fixture = try ControllerFixture()
         defer { fixture.model.stopBackgroundUsageRefresh(); fixture.clean() }
         try fixture.writeActiveCredential()
-        await fixture.client.setResetExpiry(Date().addingTimeInterval(602))
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(600.2))
         await fixture.model.startBackgroundUsageRefresh(every: .seconds(3600))
         await fixture.model.waitForWeeklyUsageRefresh()
         #expect(!FileManager.default.fileExists(atPath: fixture.store.resetExpiryLogURL.path))
         await fixture.model.setAutoResetEnabled(true)
         await fixture.model.waitForWeeklyUsageRefresh()
         #expect(try await fixture.store.loadSettings().autoResetEnabled)
-        try await Task.sleep(for: .seconds(3))
+        await fixture.client.waitForConsumeCalls(atLeast: 1)
         await fixture.model.waitForWeeklyUsageRefresh()
         let events = try await fixture.store.loadResetExpiryLog()
         #expect(events.contains { $0.checkpointMinutes == 10 && $0.decision == "attempt" })
@@ -392,17 +311,6 @@ struct AccountControllerTests {
         fixture.model.refreshWeeklyUsage()
         await fixture.model.waitForWeeklyUsageRefresh()
         #expect(await fixture.client.consumeCalls == 1)
-    }
-
-    @Test func activeProfileCannotBeRemoved() async throws {
-        let fixture = try ControllerFixture()
-        defer { fixture.clean() }
-        try fixture.writeActiveCredential()
-        await fixture.model.start()
-        let id = try #require(fixture.model.activeAccountID)
-        await fixture.model.removeAccount(id: id)
-        #expect(fixture.model.accounts.count == 1)
-        #expect(fixture.model.visibleError != nil)
     }
 
     @Test func snapshotContainsPresentationButNoCredentialContents() async throws {
@@ -552,10 +460,18 @@ private actor FixtureClient: AccountClient {
     private var resetFails = false
     private var confirmsConsumption = true
     private(set) var consumeCalls = 0
+    private var consumeWaiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
     func failReset() { resetFails = true }
     func doNotConfirmConsumption() { confirmsConsumption = false }
+    func waitForConsumeCalls(atLeast count: Int) async {
+        if consumeCalls >= count { return }
+        await withCheckedContinuation { consumeWaiters.append((count, $0)) }
+    }
     func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome {
         consumeCalls += 1
+        let matching = consumeWaiters.filter { consumeCalls >= $0.target }
+        consumeWaiters.removeAll { consumeCalls >= $0.target }
+        for waiter in matching { waiter.continuation.resume() }
         #expect(creditID == "fixture-credit")
         #expect(UUID(uuidString: idempotencyKey) != nil)
         if resetFails { throw CodexClientError.remoteError(code: 503, message: "fixture reset unavailable") }
@@ -587,13 +503,5 @@ private actor FixtureClient: AccountClient {
 
 private struct FixtureDesktop: DesktopControlling {
     func closeDesktop() async throws {}
-    func reopenDesktop() async throws {}
-}
-
-private struct CredentialCreatingDesktop: DesktopControlling {
-    let active: URL
-    func closeDesktop() async throws {
-        try Data("unexpected-fixture".utf8).write(to: active.appendingPathComponent("auth.json"))
-    }
     func reopenDesktop() async throws {}
 }

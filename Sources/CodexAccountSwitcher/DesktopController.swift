@@ -26,10 +26,14 @@ struct DesktopQuitWaiter: Sendable {
     func wait(isRunning: @Sendable () async -> Bool) async throws {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: timeout)
+        var currentInterval = min(pollInterval, .milliseconds(10))
         while await isRunning() {
             try Task.checkCancellation()
             guard clock.now < deadline else { throw DesktopControllerError.didNotExit }
-            try await Task.sleep(for: min(pollInterval, deadline - clock.now))
+            try await Task.sleep(for: min(currentInterval, deadline - clock.now))
+            if currentInterval < pollInterval {
+                currentInterval = min(pollInterval, currentInterval * 2)
+            }
         }
         try Task.checkCancellation()
     }

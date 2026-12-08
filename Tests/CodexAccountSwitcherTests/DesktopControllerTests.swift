@@ -4,37 +4,22 @@ import Testing
 @testable import CodexAccountSwitcher
 
 struct DesktopControllerTests {
-    @Test func allowsHistoryFlushToTakeLongerThanTwoSeconds() async throws {
-        let clock = ContinuousClock()
-        let exitsAt = clock.now.advanced(by: .milliseconds(2_100))
-        try await DesktopQuitWaiter().wait { clock.now < exitsAt }
-        #expect(clock.now >= exitsAt)
-    }
+    @Test func quitWaiterHonorsDefaultTimeoutImmediateExitExpiryAndCancellation() async throws {
+        #expect(DesktopQuitWaiter().timeout == .seconds(30))
 
-    @Test func reportsTimeoutWhileDesktopStillRuns() async {
-        do {
-            try await DesktopQuitWaiter(timeout: .milliseconds(10)).wait { true }
-            Issue.record("Expected quit timeout")
-        } catch DesktopControllerError.didNotExit {
-            // No force-quit or credential mutation is available to the waiter.
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-        }
-    }
-
-    @Test func returnsImmediatelyWhenDesktopHasExited() async throws {
+        // Immediate exit when Desktop is already stopped.
         try await DesktopQuitWaiter(timeout: .zero).wait { false }
-    }
 
-    @Test func cancellationStopsWaiting() async {
+        // Reports timeout while Desktop continues running.
+        await #expect(throws: DesktopControllerError.didNotExit) {
+            try await DesktopQuitWaiter(timeout: .milliseconds(15), pollInterval: .milliseconds(5)).wait { true }
+        }
+
+        // Cancellation stops waiting immediately.
         let task = Task { try await DesktopQuitWaiter().wait { true } }
         task.cancel()
-        do {
+        await #expect(throws: CancellationError.self) {
             try await task.value
-            Issue.record("Expected cancellation")
-        } catch is CancellationError {
-        } catch {
-            Issue.record("Unexpected error: \(error)")
         }
     }
 }

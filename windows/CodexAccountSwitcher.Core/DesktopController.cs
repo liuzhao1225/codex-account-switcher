@@ -91,10 +91,18 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
             ReadApplicationUserModelId(handle) is { } actualAppUserModelId)
             return string.Equals(actualAppUserModelId, expectedAppUserModelId, StringComparison.OrdinalIgnoreCase);
 
-        var filename = new StringBuilder(32768);
+        var filename = new StringBuilder(512);
         uint length = (uint)filename.Capacity;
         if (!QueryFullProcessImageNameW(handle, 0, filename, ref length))
-            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        {
+            var err = Marshal.GetLastWin32Error();
+            if (err != ErrorInsufficientBuffer)
+                throw new System.ComponentModel.Win32Exception(err);
+            filename.EnsureCapacity(32768);
+            length = (uint)filename.Capacity;
+            if (!QueryFullProcessImageNameW(handle, 0, filename, ref length))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        }
         return string.Equals(filename.ToString(), installation.Executable, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -141,13 +149,30 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
                 catch (System.ComponentModel.Win32Exception) when (process.HasExited) { }
             }
             var stopwatch = Stopwatch.StartNew();
+            using var exitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            exitCts.CancelAfter(exitTimeout);
+            try
+            {
+                await Task.WhenAll(processes.Select(async process =>
+                {
+                    try { if (!process.HasExited) await process.WaitForExitAsync(exitCts.Token); }
+                    catch (InvalidOperationException) when (HasExited(process)) { }
+                    catch (System.ComponentModel.Win32Exception) when (HasExited(process)) { }
+                }));
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Codex Desktop or its child processes did not exit within {exitTimeout.TotalSeconds:g} seconds. Close them manually before switching; the account was not changed.");
+            }
+            var pollMs = 25;
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (CountRunningProcesses(installation) == 0 && processes.All(process => process.HasExited)) return;
                 if (stopwatch.Elapsed > exitTimeout)
                     throw new TimeoutException($"Codex Desktop or its child processes did not exit within {exitTimeout.TotalSeconds:g} seconds. Close them manually before switching; the account was not changed.");
-                await Task.Delay(200, cancellationToken);
+                await Task.Delay(pollMs, cancellationToken);
+                if (pollMs < 200) pollMs = Math.Min(200, pollMs * 2);
             }
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or AggregateException)
@@ -170,11 +195,13 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
         if (installation.AppUserModelId != null) info.ArgumentList.Add("shell:AppsFolder\\" + installation.AppUserModelId);
         using var launched = Process.Start(info) ?? throw new IOException("Codex Desktop could not be opened; the selected account remains active.");
         var stopwatch = Stopwatch.StartNew();
+        var pollMs = 25;
         while (stopwatch.Elapsed < TimeSpan.FromSeconds(15))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (CountRunningProcesses(installation) > 0) return;
-            await Task.Delay(250, cancellationToken);
+            await Task.Delay(pollMs, cancellationToken);
+            if (pollMs < 250) pollMs = Math.Min(250, pollMs * 2);
         }
         throw new IOException("Codex Desktop did not start within 15 seconds. Open it manually; the selected account remains active.");
     }

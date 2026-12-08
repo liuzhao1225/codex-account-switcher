@@ -29,6 +29,7 @@ public partial class App : Application
     private Forms.NotifyIcon? tray;
     private Forms.ContextMenuStrip? trayMenu;
     private Icon? icon;
+    private string? cachedTaskbarVariant;
     private string? trayIconVariant;
     private System.Drawing.Size trayIconSize;
     private int? trayIconPercent;
@@ -207,9 +208,12 @@ public partial class App : Application
     private void RefreshTrayIcon(int? percent)
     {
         if (tray == null) return;
-        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        // Taskbar appearance can differ from the application's light/dark theme.
-        var variant = key?.GetValue("SystemUsesLightTheme") is int light && light != 0 ? "light" : "dark";
+        if (cachedTaskbarVariant == null) {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            // Taskbar appearance can differ from the application's light/dark theme.
+            cachedTaskbarVariant = key?.GetValue("SystemUsesLightTheme") is int light && light != 0 ? "light" : "dark";
+        }
+        var variant = cachedTaskbarVariant;
         var size = Forms.SystemInformation.SmallIconSize;
         if (trayIconVariant == variant && trayIconSize == size && trayIconPercent == percent) return;
         Icon replacement;
@@ -228,7 +232,12 @@ public partial class App : Application
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         if (Dispatcher.HasShutdownStarted) return;
-        Dispatcher.BeginInvoke(new Action(() => { if (!exiting) RefreshTrayIcon(); }));
+        Dispatcher.BeginInvoke(new Action(() => {
+            if (!exiting) {
+                cachedTaskbarVariant = null;
+                RefreshTrayIcon();
+            }
+        }));
     }
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
     {

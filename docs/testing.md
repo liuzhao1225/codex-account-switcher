@@ -5,7 +5,7 @@
 All Swift unit and integration tests live in `Tests/`:
 
 - `Tests/SwitcherCoreTests/` — Shared core tests covering `AccountController`, `AccountStore` / credential sync, `SwitchService`, `CodexClientTransportTests` (process reuse, concurrency, idle expiry, timeouts, cancellation, credential replacement), `LiveSubscriptionTests` (JWT snapshots, HTTP transport validation, 401 inactive renewal & backoff, npm wrapper unwrapping), `AutoResetTests`, `WeeklyUsageNormalizerTests`, and `WindowsProfileRemovalTests` (on Windows).
-- `Tests/CodexAccountSwitcherTests/` — macOS client tests covering `CodexClient`, `CodexExecutableLocator` (POSIX + `fish` login shells), `MenuBarPopover` / `ManageAccountsView` height bounds, `DesktopController`, `AppUpdater`, and `LaunchAtLoginState`.
+- `Tests/CodexAccountSwitcherTests/` — macOS client tests covering `AccountStore` OS permissions/immutability, `CodexExecutableLocator` (POSIX + `fish` login shells), `MenuBarPopover` / `ManageAccountsView` height bounds, `DesktopController`, and `AppUpdater`.
 
 Run the full Swift suite locally (supports both full Xcode and macOS Command Line Tools):
 
@@ -13,7 +13,7 @@ Run the full Swift suite locally (supports both full Xcode and macOS Command Lin
 ./scripts/run-tests.sh
 ```
 
-`CodexClientTransportTests` automatically materializes a local Python JSON-RPC fixture on POSIX when `SWITCHER_TEST_RPC_EXE` is unset, and uses the compiled `CodexAccountSwitcher.Checks.exe` fixture on Windows CI.
+`CodexClientTransportTests` automatically compiles a local C JSON-RPC fixture on POSIX when `SWITCHER_TEST_RPC_EXE` is unset, and uses the compiled `CodexAccountSwitcher.Checks.exe` fixture on Windows CI.
 
 ## Release & Site Script Tests
 

@@ -146,7 +146,11 @@ uint32_t switcher_remove_directory(const char *utf8_path) {
     return error;
 }
 
-static DWORD private_descriptor(PSECURITY_DESCRIPTOR *descriptor, int directory) {
+static INIT_ONCE descriptors_once = INIT_ONCE_STATIC_INIT;
+static PSECURITY_DESCRIPTOR file_descriptor;
+static PSECURITY_DESCRIPTOR directory_descriptor;
+
+static DWORD create_private_descriptors(void) {
     HANDLE token = NULL;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return GetLastError();
     DWORD count = 0;
@@ -161,10 +165,34 @@ static DWORD private_descriptor(PSECURITY_DESCRIPTOR *descriptor, int directory)
         DWORD error = GetLastError(); free(user); CloseHandle(token); return error;
     }
     wchar_t sddl[256];
-    swprintf(sddl, 256, directory ? L"D:P(A;OICI;FA;;;%ls)" : L"D:P(A;;FA;;;%ls)", sid);
-    DWORD error = ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, descriptor, NULL)
-        ? ERROR_SUCCESS : GetLastError();
+    PSECURITY_DESCRIPTOR file = NULL;
+    DWORD error = ERROR_SUCCESS;
+    swprintf(sddl, 256, L"D:P(A;;FA;;;%ls)", sid);
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &file, NULL)) {
+        error = GetLastError();
+    } else {
+        swprintf(sddl, 256, L"D:P(A;OICI;FA;;;%ls)", sid);
+        if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &directory_descriptor, NULL)) {
+            file_descriptor = file;
+        } else {
+            error = GetLastError();
+            LocalFree(file);
+        }
+    }
     LocalFree(sid); free(user); CloseHandle(token); return error;
+}
+
+static BOOL CALLBACK initialize_descriptors(PINIT_ONCE once, PVOID parameter, PVOID *context) {
+    (void)once; (void)parameter; (void)context;
+    DWORD error = create_private_descriptors();
+    if (error) { SetLastError(error); return FALSE; }
+    return TRUE;
+}
+
+static DWORD private_descriptor(PSECURITY_DESCRIPTOR *descriptor, int directory) {
+    if (!InitOnceExecuteOnce(&descriptors_once, initialize_descriptors, NULL, NULL)) return GetLastError();
+    *descriptor = directory ? directory_descriptor : file_descriptor;
+    return ERROR_SUCCESS;
 }
 
 uint32_t switcher_check_path(const char *utf8_path) {
@@ -180,11 +208,10 @@ uint32_t switcher_restrict_path(const char *utf8_path, int directory) {
     PSECURITY_DESCRIPTOR descriptor = NULL;
     if (!error) error = private_descriptor(&descriptor, directory);
     if (!error && !SetFileSecurityW(path, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, descriptor)) error = GetLastError();
-    if (descriptor) LocalFree(descriptor);
     free(path); return error;
 }
 
-uint32_t switcher_atomic_write(const char *utf8_path, const void *bytes, size_t count) {
+uint32_t switcher_atomic_write(const char *utf8_path, const void *bytes, size_t count, int durable) {
     wchar_t *path = wide_path(utf8_path);
     if (!path) return GetLastError();
     DWORD error = check_path(path);
@@ -203,7 +230,7 @@ uint32_t switcher_atomic_write(const char *utf8_path, const void *bytes, size_t 
                 swprintf(temporary, size, L"%ls.switcher-%08lx%04x%04x%02x%02x%02x%02x%02x%02x%02x%02x.tmp", path,
                     id.Data1, id.Data2, id.Data3, id.Data4[0], id.Data4[1], id.Data4[2], id.Data4[3], id.Data4[4], id.Data4[5], id.Data4[6], id.Data4[7]);
                 SECURITY_ATTRIBUTES security = { sizeof(security), descriptor, FALSE };
-                file = CreateFileW(temporary, GENERIC_WRITE, 0, &security, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, NULL);
+                file = CreateFileW(temporary, GENERIC_WRITE, 0, &security, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | (durable ? FILE_FLAG_WRITE_THROUGH : 0), NULL);
                 if (file == INVALID_HANDLE_VALUE) error = GetLastError();
             }
         }
@@ -215,17 +242,16 @@ uint32_t switcher_atomic_write(const char *utf8_path, const void *bytes, size_t 
             if (!WriteFile(file, (const char *)bytes + offset, requested, &written, NULL) || !written) { error = GetLastError(); if (!error) error = ERROR_WRITE_FAULT; break; }
             offset += written;
         }
-        if (!error && !FlushFileBuffers(file)) error = GetLastError();
+        if (!error && durable && !FlushFileBuffers(file)) error = GetLastError();
     }
     if (file != INVALID_HANDLE_VALUE) { if (!CloseHandle(file) && !error) error = GetLastError(); }
-    if (!error && !MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) error = GetLastError();
+    if (!error && !MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | (durable ? MOVEFILE_WRITE_THROUGH : 0))) error = GetLastError();
     if (temporary) { if (error) DeleteFileW(temporary); free(temporary); }
-    if (descriptor) LocalFree(descriptor);
     free(path); return error;
 }
 #else
 uint32_t switcher_restrict_path(const char *path, int directory) { (void)path; (void)directory; return 0; }
-uint32_t switcher_atomic_write(const char *path, const void *bytes, size_t count) { (void)path; (void)bytes; (void)count; return 0; }
+uint32_t switcher_atomic_write(const char *path, const void *bytes, size_t count, int durable) { (void)path; (void)bytes; (void)count; (void)durable; return 0; }
 uint32_t switcher_check_path(const char *path) { (void)path; return 0; }
 uint32_t switcher_remove_directory(const char *path) { (void)path; return 0; }
 #endif

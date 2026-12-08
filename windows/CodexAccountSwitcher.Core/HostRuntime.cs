@@ -12,9 +12,13 @@ public static class HostRuntime
             return Path.GetFullPath(development);
         using var resource = application.GetManifestResourceStream("SwitcherRuntime.zip")
             ?? throw new FileNotFoundException("The shared Swift runtime is missing. Build with scripts/package-windows.ps1.");
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Codex Account Switcher Runtime");
+        if (resource.CanSeek) {
+            resource.Position = 0;
+            return EnsureExtracted(resource, root);
+        }
         using var payload = new MemoryStream();
         resource.CopyTo(payload);
-        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Codex Account Switcher Runtime");
         payload.Position = 0;
         return EnsureExtracted(payload, root);
     }
@@ -33,18 +37,24 @@ public static class HostRuntime
                 throw new IOException("Invalid runtime archive entry.");
             var file = Path.Combine(destination, entry.Name);
             SecureFiles.RejectLinks(file);
-            if (File.Exists(file)) {
-                using var existing = File.OpenRead(file);
-                using var expected = entry.Open();
-                if (SHA256.HashData(existing).AsSpan().SequenceEqual(SHA256.HashData(expected))) continue;
-            }
-            using var bytes = new MemoryStream();
+            if (MatchesExtractedFile(file, entry)) continue;
+            using var bytes = new MemoryStream(entry.Length > 0 && entry.Length <= int.MaxValue ? (int)entry.Length : 0);
             using (var input = entry.Open()) input.CopyTo(bytes);
             SecureFiles.AtomicWrite(file, bytes.ToArray());
         }
         if (!File.Exists(host)) throw new IOException("The runtime archive has no Swift host.");
         CleanupStaleRuntimes(root, digest);
         return host;
+    }
+
+    private static bool MatchesExtractedFile(string file, ZipArchiveEntry entry)
+    {
+        var info = new FileInfo(file);
+        if (!info.Exists || info.Length != entry.Length) return false;
+        if (entry.Length == 0) return true;
+        using var existing = File.OpenRead(file);
+        using var expected = entry.Open();
+        return SHA256.HashData(existing).AsSpan().SequenceEqual(SHA256.HashData(expected));
     }
 
     private static void CleanupStaleRuntimes(string root, string activeDigest)

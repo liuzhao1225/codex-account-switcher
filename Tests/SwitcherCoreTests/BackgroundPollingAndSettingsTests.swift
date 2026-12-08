@@ -14,16 +14,16 @@ struct BackgroundPollingAndSettingsTests {
         await fixture.model.start()
         #expect(!fixture.model.settings.autoResetEnabled)
 
-        await fixture.model.startBackgroundUsageRefresh(every: .milliseconds(70))
+        await fixture.model.startBackgroundUsageRefresh(every: .milliseconds(35))
         await fixture.client.waitForReadStart(count: 1)
 
         // Multiple poll ticks elapse while read #1 is still running; max concurrent reads stays 1.
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(110))
         #expect(await fixture.client.readCount == 1)
         #expect(await fixture.client.maxConcurrentReads == 1)
 
         // Calling startBackgroundUsageRefresh again retains a single polling loop.
-        await fixture.model.startBackgroundUsageRefresh(every: .milliseconds(70))
+        await fixture.model.startBackgroundUsageRefresh(every: .milliseconds(35))
         await fixture.client.releaseBlockedReads()
 
         await fixture.client.waitForReadStart(count: 2)
@@ -32,7 +32,7 @@ struct BackgroundPollingAndSettingsTests {
         fixture.model.stopBackgroundUsageRefresh()
         await fixture.model.waitForWeeklyUsageRefresh()
         let countAfterStop = await fixture.client.readCount
-        try await Task.sleep(for: .milliseconds(220))
+        try await Task.sleep(for: .milliseconds(90))
         #expect(await fixture.client.readCount == countAfterStop)
     }
 
@@ -59,14 +59,14 @@ struct BackgroundPollingAndSettingsTests {
         await fixture.client.blockNextStopSession()
 
         let startTask = Task {
-            await fixture.model.startBackgroundUsageRefresh(every: .milliseconds(50))
+            await fixture.model.startBackgroundUsageRefresh(every: .milliseconds(25))
         }
         await fixture.client.waitForStopSessionStart()
         fixture.model.stopBackgroundUsageRefresh()
         await fixture.client.releaseBlockedStopSession()
         await startTask.value
 
-        try await Task.sleep(for: .milliseconds(180))
+        try await Task.sleep(for: .milliseconds(80))
         #expect(await fixture.client.readCount == 0)
     }
 
@@ -78,11 +78,11 @@ struct BackgroundPollingAndSettingsTests {
         }
         try fixture.writeActiveCredential()
 
-        // Enable auto-reset first, then put the 10-minute checkpoint ~2s ahead so setup finishes before the deadline.
+        // Enable auto-reset first, then put the 10-minute checkpoint ~0.35s ahead so setup finishes before the deadline.
         await fixture.model.start()
         await fixture.model.setAutoResetEnabled(true)
         await fixture.model.waitForWeeklyUsageRefresh()
-        let checkpointAt = Date().addingTimeInterval(2.0)
+        let checkpointAt = Date().addingTimeInterval(0.35)
         await fixture.client.setResetExpiry(checkpointAt.addingTimeInterval(600))
         await fixture.model.startBackgroundUsageRefresh(every: .seconds(60))
         await fixture.model.waitForWeeklyUsageRefresh()
@@ -95,7 +95,7 @@ struct BackgroundPollingAndSettingsTests {
         await fixture.client.waitForReadStart(count: readsBeforeBusyWindow + 1)
 
         // Wait past the checkpoint deadline while the refresh is still blocked.
-        let waitSeconds = max(0.25, checkpointAt.timeIntervalSinceNow + 0.25)
+        let waitSeconds = max(0.10, checkpointAt.timeIntervalSinceNow + 0.10)
         try await Task.sleep(for: .seconds(waitSeconds))
         #expect(await fixture.client.consumeCalls == 0)
 

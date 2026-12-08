@@ -227,15 +227,10 @@ open class AccountController {
     }
 
     private func refreshSubscriptionSnapshots() async {
-        var snapshots: [UUID: SubscriptionSnapshot] = [:]
-        for account in accounts {
-            if let snapshot = await store.readSubscriptionSnapshot(
-                profile: account, isActive: account.id == activeAccountID
-            ) {
-                snapshots[account.id] = snapshot
-            }
-        }
-        subscriptionSnapshots = snapshots
+        subscriptionSnapshots = await store.readSubscriptionSnapshots(
+            for: accounts,
+            activeAccountID: activeAccountID
+        )
     }
 
     public func startBackgroundUsageRefresh(every interval: Duration = .seconds(300)) async {
@@ -297,14 +292,18 @@ open class AccountController {
             return
         }
         guard !Task.isCancelled else { return }
-        await refreshSubscriptionSnapshots()
+        if subscriptionClient == nil {
+            await refreshSubscriptionSnapshots()
+        }
+        let currentAccounts = accounts
+        let homes = await store.profileHomes(for: currentAccounts.map(\.id))
         var cacheEntries: [UsageCacheEntry] = []
-        var observations: [(account: AccountProfile, usage: WeeklyUsage?, error: String?, previous: WeeklyUsage?)] = []
+        cacheEntries.reserveCapacity(currentAccounts.count)
         await withTaskGroup(of: UsageRefreshResult.self) { group in
-            for account in accounts {
-                group.addTask { [store, codex] in
+            for account in currentAccounts {
+                guard let home = homes[account.id] else { continue }
+                group.addTask { [codex] in
                     do {
-                        let home = await store.profileHome(id: account.id)
                         try Task.checkCancellation()
                         return .success(account.id, try await codex.readWeeklyUsage(profileHome: home))
                     } catch {
@@ -320,10 +319,11 @@ open class AccountController {
                     let previous = usageStates[id]?.displayedUsage
                     usageStates[id] = .loaded(usage)
                     cacheEntries.append(UsageCacheEntry(profileID: id, usage: usage, fetchedAt: Date()))
-                    observations.append((account, usage, nil, previous))
+                    await observeResetExpiry(profile: account, usage: usage, error: nil)
+                    notifyIfLowUsage(for: account, previous: previous)
                 case let .failure(id, message):
                     guard let account = accounts.first(where: { $0.id == id }) else { continue }
-                    observations.append((account, nil, message, nil))
+                    await observeResetExpiry(profile: account, usage: nil, error: message)
                     if let cached = usageStates[id]?.displayedUsage {
                         usageStates[id] = .stale(cached, message)
                     } else {
@@ -336,12 +336,6 @@ open class AccountController {
             do { try await store.cacheWeeklyUsage(cacheEntries) }
             catch { reportError(error) }
         }
-        for (account, usage, message, previous) in observations where !Task.isCancelled {
-            await observeResetExpiry(profile: account, usage: usage, error: message)
-            if usage != nil {
-                notifyIfLowUsage(for: account, previous: previous)
-            }
-        }
         guard !Task.isCancelled, let subscriptionClient else { return }
         subscriptionRefreshTask = Task { [weak self] in
             guard let self else { return }
@@ -350,72 +344,196 @@ open class AccountController {
         }
     }
 
+    private enum SubscriptionFetchOutcome: Sendable {
+        case loaded(AccountProfile, LiveSubscription)
+        case unauthenticated(AccountProfile)
+        case cancelled
+        case failed(AccountProfile, any Error)
+    }
+
     private func refreshLiveSubscriptions(using client: any SubscriptionClient) async {
-        for account in accounts {
-            guard !Task.isCancelled else { return }
-            do {
-                let value = try await readLiveSubscription(account, using: client)
-                try Task.checkCancellation()
-                guard accounts.contains(where: { $0.id == account.id && $0.accountID == account.accountID }) else { continue }
-                subscriptionStates[account.id] = .loaded(value)
-                try await store.cacheLiveSubscription(value, profile: account)
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled else { return }
-                let message = error is LiveSubscriptionError
-                    ? error.localizedDescription : text("subscription_refresh_failed")
-                if let value = subscriptionStates[account.id]?.displayedSubscription {
-                    subscriptionStates[account.id] = .stale(value, message)
-                } else {
-                    subscriptionStates[account.id] = .unavailable(message)
+        let currentAccounts = accounts
+        guard !currentAccounts.isEmpty, !Task.isCancelled else { return }
+        let useParsed = client is LiveSubscriptionClient
+        let (prepared, snapshots) = await store.prepareSubscriptionCredentials(
+            for: currentAccounts,
+            activeAccountID: activeAccountID,
+            useParsed: useParsed
+        )
+        guard !Task.isCancelled else { return }
+        let liveIDs = Set(accounts.map(\.id))
+        var mergedSnapshots = subscriptionSnapshots.filter { liveIDs.contains($0.key) }
+        for account in currentAccounts where liveIDs.contains(account.id) {
+            mergedSnapshots[account.id] = snapshots[account.id]
+        }
+        subscriptionSnapshots = mergedSnapshots
+
+        var initialOutcomes: [SubscriptionFetchOutcome] = []
+        initialOutcomes.reserveCapacity(currentAccounts.count)
+        await withTaskGroup(of: SubscriptionFetchOutcome.self) { group in
+            for account in currentAccounts {
+                let credential = prepared[account.id]
+                group.addTask {
+                    do {
+                        try Task.checkCancellation()
+                        let value = try await Self.fetchSubscription(
+                            account: account,
+                            credential: credential,
+                            using: client
+                        )
+                        try Task.checkCancellation()
+                        return .loaded(account, value)
+                    } catch is CancellationError {
+                        return .cancelled
+                    } catch LiveSubscriptionError.unauthenticated {
+                        return .unauthenticated(account)
+                    } catch {
+                        return Task.isCancelled ? .cancelled : .failed(account, error)
+                    }
                 }
             }
+            for await outcome in group {
+                if case .cancelled = outcome { continue }
+                initialOutcomes.append(outcome)
+            }
+        }
+        guard !Task.isCancelled else { return }
+
+        var finalOutcomes: [SubscriptionFetchOutcome] = []
+        finalOutcomes.reserveCapacity(initialOutcomes.count)
+        var renewedSnapshots: [UUID: SubscriptionSnapshot?] = [:]
+        for outcome in initialOutcomes {
+            guard !Task.isCancelled else { return }
+            switch outcome {
+            case let .unauthenticated(account):
+                do {
+                    let renewed = try await renewInactiveSubscription(account, using: client)
+                    renewedSnapshots[account.id] = await store.readSubscriptionSnapshot(
+                        profile: account,
+                        isActive: activeAccountID == account.id
+                    )
+                    finalOutcomes.append(.loaded(account, renewed))
+                } catch is CancellationError {
+                    return
+                } catch {
+                    finalOutcomes.append(.failed(account, error))
+                }
+            default:
+                finalOutcomes.append(outcome)
+            }
+        }
+        guard !Task.isCancelled else { return }
+
+        let validAccountIDs = Dictionary(accounts.map { ($0.id, $0.accountID) }, uniquingKeysWith: { first, _ in first })
+        var updatedStates = subscriptionStates
+        var cacheUpdates: [(profile: AccountProfile, value: LiveSubscription)] = []
+        cacheUpdates.reserveCapacity(finalOutcomes.count)
+        let fallbackMessage = text("subscription_refresh_failed")
+
+        for outcome in finalOutcomes {
+            switch outcome {
+            case let .loaded(account, value):
+                guard let currentAccountID = validAccountIDs[account.id],
+                      currentAccountID == account.accountID else { continue }
+                updatedStates[account.id] = .loaded(value)
+                cacheUpdates.append((profile: account, value: value))
+            case let .failed(account, error):
+                guard validAccountIDs.keys.contains(account.id) else { continue }
+                let message = error is LiveSubscriptionError ? error.localizedDescription : fallbackMessage
+                if let value = updatedStates[account.id]?.displayedSubscription {
+                    updatedStates[account.id] = .stale(value, message)
+                } else {
+                    updatedStates[account.id] = .unavailable(message)
+                }
+            case .unauthenticated, .cancelled:
+                break
+            }
+        }
+        withBatchedUpdates {
+            if !renewedSnapshots.isEmpty {
+                var updatedSnapshots = subscriptionSnapshots.filter { validAccountIDs.keys.contains($0.key) }
+                for (id, snapshot) in renewedSnapshots where validAccountIDs.keys.contains(id) {
+                    updatedSnapshots[id] = snapshot
+                }
+                subscriptionSnapshots = updatedSnapshots
+            }
+            subscriptionStates = updatedStates
+        }
+        if !cacheUpdates.isEmpty {
+            do { try await store.cacheLiveSubscriptions(cacheUpdates) }
+            catch { reportError(error) }
         }
     }
 
-    private func readLiveSubscription(_ account: AccountProfile, using client: any SubscriptionClient) async throws -> LiveSubscription {
-        func read() async throws -> LiveSubscription {
-            let isActive = account.id == activeAccountID
+    private static func fetchSubscription(
+        account: AccountProfile,
+        credential: AccountStore.PreparedSubscriptionCredential?,
+        using client: any SubscriptionClient
+    ) async throws -> LiveSubscription {
+        switch credential {
+        case let .parsed(parsed):
+            guard let liveClient = client as? LiveSubscriptionClient else {
+                throw LiveSubscriptionError.invalidCredential
+            }
+            return try await liveClient.readSubscription(
+                parsed: parsed,
+                expectedAccountID: account.accountID,
+                expectedEmail: account.email
+            )
+        case let .raw(bytes):
+            return try await client.readSubscription(
+                credential: bytes,
+                expectedAccountID: account.accountID,
+                expectedEmail: account.email
+            )
+        case let .failure(error):
+            throw error
+        case nil:
+            throw LiveSubscriptionError.invalidCredential
+        }
+    }
+
+    private func renewInactiveSubscription(
+        _ account: AccountProfile,
+        using client: any SubscriptionClient
+    ) async throws -> LiveSubscription {
+        guard account.id != activeAccountID,
+              subscriptionAuthAttempts[account.id].map({ Date().timeIntervalSince($0) >= 6 * 3_600 }) ?? true else {
+            throw LiveSubscriptionError.unauthenticated
+        }
+        try Task.checkCancellation()
+        guard try await store.permitsSubscriptionCredentialRenewal(profile: account) else {
+            throw LiveSubscriptionError.unauthenticated
+        }
+        subscriptionAuthAttempts[account.id] = Date()
+        do {
+            let home = await store.profileHome(id: account.id)
+            let identity = try await codex.refreshIdentity(profileHome: home)
+            guard identity.matches(account) else { throw LiveSubscriptionError.invalidCredential }
+            try Task.checkCancellation()
+            let value: LiveSubscription
             if let liveClient = client as? LiveSubscriptionClient {
-                let parsed = try await store.parsedSubscriptionCredential(profile: account, isActive: isActive)
-                return try await liveClient.readSubscription(
+                let parsed = try await store.parsedSubscriptionCredential(profile: account, isActive: false)
+                value = try await liveClient.readSubscription(
                     parsed: parsed,
                     expectedAccountID: account.accountID,
                     expectedEmail: account.email
                 )
+            } else {
+                let credential = try await store.subscriptionCredential(profile: account, isActive: false)
+                value = try await client.readSubscription(
+                    credential: credential,
+                    expectedAccountID: account.accountID,
+                    expectedEmail: account.email
+                )
             }
-            let credential = try await store.subscriptionCredential(profile: account, isActive: isActive)
-            return try await client.readSubscription(
-                credential: credential, expectedAccountID: account.accountID,
-                expectedEmail: account.email
-            )
-        }
-        do { return try await read() }
-        catch LiveSubscriptionError.unauthenticated {
-            guard account.id != activeAccountID,
-                  subscriptionAuthAttempts[account.id].map({ Date().timeIntervalSince($0) >= 6 * 3_600 }) ?? true else {
-                throw LiveSubscriptionError.unauthenticated
-            }
-            try Task.checkCancellation()
-            guard try await store.permitsSubscriptionCredentialRenewal(profile: account) else {
-                throw LiveSubscriptionError.unauthenticated
-            }
-            subscriptionAuthAttempts[account.id] = Date()
-            do {
-                let home = await store.profileHome(id: account.id)
-                let identity = try await codex.refreshIdentity(profileHome: home)
-                guard identity.matches(account) else { throw LiveSubscriptionError.invalidCredential }
-                try Task.checkCancellation()
-                let value = try await read()
-                subscriptionAuthAttempts.removeValue(forKey: account.id)
-                return value
-            } catch is CancellationError { throw CancellationError() }
-            catch LiveSubscriptionError.invalidCredential { throw LiveSubscriptionError.invalidCredential }
-            catch {
-                if Task.isCancelled { throw CancellationError() }
-                throw LiveSubscriptionError.unauthenticated
-            }
+            subscriptionAuthAttempts.removeValue(forKey: account.id)
+            return value
+        } catch is CancellationError { throw CancellationError() }
+        catch LiveSubscriptionError.invalidCredential { throw LiveSubscriptionError.invalidCredential }
+        catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw LiveSubscriptionError.unauthenticated
         }
     }
 
