@@ -112,7 +112,7 @@ if (typeof document.createElement === "function" && document.head) {
 // 2. OS-aware download CTA prioritization & direct header download link.
 if (typeof document.querySelectorAll === "function") {
   const RELEASE_URLS = {
-    mac: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg",
+    mac: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg",
     windows: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe"
   };
 
@@ -142,8 +142,8 @@ if (typeof document.querySelectorAll === "function") {
 
     document.querySelectorAll("[data-platform-badge]").forEach((badge) => {
       badge.textContent = isChinese
-        ? (detectedOS === "windows" ? "当前系统：Windows 10/11 x64" : "当前系统：macOS (Apple Silicon)")
-        : (detectedOS === "windows" ? "Detected: Windows 10/11 x64" : "Detected: macOS (Apple Silicon)");
+        ? (detectedOS === "windows" ? "当前系统：Windows 10/11 x64" : "当前系统：macOS (Apple Silicon & Intel)")
+        : (detectedOS === "windows" ? "Detected: Windows 10/11 x64" : "Detected: macOS (Apple Silicon & Intel)");
       badge.hidden = false;
     });
   }
@@ -166,7 +166,7 @@ if (typeof document.querySelectorAll === "function") {
           "启动后点顶部菜单栏图标，本机已登录的 Codex 账号会自动识别进来。",
           "在“管理账号”里走浏览器登录添加其他账号，点选并确认即可切换。"
         ],
-        sha: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg.sha256",
+        sha: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg.sha256",
         doc: `${guideBase}#install-macos`
       },
       windows: {
@@ -187,7 +187,7 @@ if (typeof document.querySelectorAll === "function") {
           "Click the menu-bar icon—your existing Codex login appears automatically.",
           "Open Manage Accounts to add more accounts via browser sign-in, then pick and confirm to switch."
         ],
-        sha: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg.sha256",
+        sha: "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg.sha256",
         doc: `${guideBase}#install-macos`
       },
       windows: {

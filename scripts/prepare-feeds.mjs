@@ -34,6 +34,7 @@ export async function prepareFeeds({
   fetcher = fetch,
   macOutput = 'site/updates/macos/appcast.xml',
   windowsOutput = 'site/updates/windows/latest.json',
+  siteDir = null,
   publicKeySpkiBase64 = null,
 } = {}) {
   const releases = await fetchPublishedReleases(fetcher);
@@ -41,13 +42,13 @@ export async function prepareFeeds({
     import('./prepare-macos-feed.mjs'),
     import('./prepare-windows-feed.mjs'),
   ]);
-  const mac = await prepareMacFeed(fetcher, macOutput, releases);
+  const mac = await prepareMacFeed(fetcher, macOutput, releases, { siteDir });
   const windows = await prepareWindowsFeed(fetcher, windowsOutput, publicKeySpkiBase64, releases);
   return { mac, windows };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  prepareFeeds()
+  prepareFeeds({ siteDir: 'site' })
     .then(({ mac, windows }) => {
       console.log(`macOS update feed: ${mac}`);
       if (windows) console.log(`Windows update feed: ${windows}`);

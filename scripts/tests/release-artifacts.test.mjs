@@ -9,7 +9,7 @@ import { signWindowsUpdate } from '../sign-windows-update.mjs';
 
 test('publishing requires both intact packages and matching signed feeds', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'switcher-assets-'));
-  const mac = 'Codex-Account-Switcher-macos-arm64.dmg';
+  const mac = 'Codex-Account-Switcher-macos-universal.dmg';
   const win = 'Codex-Account-Switcher-windows-x64.exe';
   const macKeys = crypto.generateKeyPairSync('ed25519');
   const macPublicKey = Buffer.from(macKeys.publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64');
@@ -36,6 +36,8 @@ test('publishing requires both intact packages and matching signed feeds', async
     const otherMacSignature = crypto.sign(null, Buffer.from('wrong DMG'), macKeys.privateKey).toString('base64');
     await fs.writeFile(path.join(dir, 'appcast.xml'), xml.replace(macSignature, otherMacSignature));
     await assert.rejects(verifyReleaseArtifacts(dir, 'v1.2.3', pubSpki, macPublicKey), /signature is invalid/);
+    await fs.writeFile(path.join(dir, 'appcast.xml'), xml.replace(mac, 'Codex-Account-Switcher-macos-arm64.dmg'));
+    await assert.rejects(verifyReleaseArtifacts(dir, 'v1.2.3', pubSpki, macPublicKey), /signed macOS DMG/);
     await fs.writeFile(path.join(dir, 'appcast.xml'), xml);
     await fs.writeFile(path.join(dir, 'windows-update.json'), (await fs.readFile(path.join(dir, 'windows-update.json'), 'utf8')).replace('v1.2.3', 'v1.2.2'));
     await assert.rejects(verifyReleaseArtifacts(dir, 'v1.2.3', pubSpki, macPublicKey));

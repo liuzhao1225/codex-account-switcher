@@ -25,15 +25,15 @@
     <meta property="og:url" content="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-account/">
     <meta property="og:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
     <meta property="article:published_time" content="2026-08-26">
-    <meta property="article:modified_time" content="2026-12-08">
+    <meta property="article:modified_time" content="2026-12-09">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:description" content="讲清楚 Codex 账号、个人与组织工作区、CODEX_HOME 与 auth.json，以及 Desktop 和 CLI 在切换账号时的实际表现。">
     <meta name="twitter:title" content="Codex 账号、工作区与本地凭证是怎么回事？">
     <meta name="twitter:image" content="https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png">
     <link rel="dns-prefetch" href="https://github.com">
     <script>try{var t=localStorage.getItem("site-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
-    <link rel="stylesheet" href="../../../styles.css?v=20261208-fast">
-    <script src="../../../app.js?v=20261208-fast" defer></script>
+    <link rel="stylesheet" href="../../../styles.css?v=20261209-universal">
+    <script src="../../../app.js?v=20261209-universal" defer></script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -46,7 +46,7 @@
             "url": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-account/",
             "mainEntityOfPage": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-account/",
             "datePublished": "2026-08-26",
-            "dateModified": "2026-12-08",
+            "dateModified": "2026-12-09",
             "inLanguage": "zh-CN",
             "image": "https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png",
             "about": [{"@type": "Thing", "name": "Codex account"}, {"@id": "https://liuzhao1225.github.io/codex-account-switcher/#software"}],
@@ -104,7 +104,7 @@
             <p class="eyebrow">原理解释</p>
             <h1>Codex 账号、工作区与本地凭证是怎么回事？</h1>
             <p class="article-lede">平时说的“Codex 账号”，其实就是当前登录在 Codex 里的 ChatGPT / OpenAI 身份。它决定了 Desktop 和 CLI 当前归属哪个工作区、订阅方案和用量额度。</p>
-            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">刘朝 Zhao Liu (liuzhao1225)</a> · 更新于 2026 年 12 月 8 日 · 适用于 Codex Desktop 与 CLI</p>
+            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">刘朝 Zhao Liu (liuzhao1225)</a> · 更新于 2026 年 12 月 9 日 · 适用于 Codex Desktop 与 CLI</p>
             <figure class="article-visual"><img src="../../../assets/account-switcher-usage.zh-CN.webp" width="624" height="500" alt="Codex Account Switcher 展示三个相互独立的 Codex 账号和每周用量"></figure>
           </div>
         </header>
@@ -147,7 +147,7 @@
                   <tr><th scope="row">退出后重新登录</th><td>偶尔换号，不想装任何额外软件。</td><td>每次都得重新跳浏览器走一遍登录。</td></tr>
                   <tr><th scope="row">分目录设 <code>CODEX_HOME</code></th><td>重度终端用户，想同时并行多个 CLI 账号。</td><td>要自己管环境变量，没有统一的 Desktop 图形界面。</td></tr>
                   <tr><th scope="row">ChatGPT 网页切换</th><td>在网页版 ChatGPT 里来回切两个号。</td><td>不支持 Codex Desktop。</td></tr>
-                  <tr><th scope="row">Codex Account Switcher</th><td>平时用一个 Codex Desktop，需要看额度并快速手动换号。</td><td>支持 macOS 14+ (Apple Silicon) 与 Windows 10/11 x64；已运行的 CLI 进程需重开。</td></tr>
+                  <tr><th scope="row">Codex Account Switcher</th><td>平时用一个 Codex Desktop，需要看额度并快速手动换号。</td><td>支持 macOS 14+ (Apple Silicon &amp; Intel) 与 Windows 10/11 x64；已运行的 CLI 进程需重开。</td></tr>
                 </tbody></table></div>
               </section>
               <section id="product">
@@ -178,7 +178,7 @@
                 <h2>省掉每次手动退出重登</h2>
                 <p>看一遍安装与排错指南，或者直接下载对应系统的安装包。</p>
                 <div class="download-actions" data-platform-actions>
-                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">下载 Mac 版</a>
+                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg">下载 Mac 版</a>
                   <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">下载 Windows 版</a>
                   <a class="button button-secondary" href="../codex-multiple-accounts/">阅读使用指南</a>
                 </div>

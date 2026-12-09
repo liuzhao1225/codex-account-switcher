@@ -39,8 +39,8 @@
 
     <link rel="dns-prefetch" href="https://github.com">
     <script>try{var t=localStorage.getItem("site-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
-    <link rel="stylesheet" href="../styles.css?v=20261208-fast">
-    <script src="../app.js?v=20261208-fast" defer></script>
+    <link rel="stylesheet" href="../styles.css?v=20261209-universal">
+    <script src="../app.js?v=20261209-universal" defer></script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -52,7 +52,7 @@
             "name": "Codex 账号切换器 · macOS 与 Windows | Codex Account Switcher",
             "description": "免费开源的 macOS 与 Windows 原生 Codex 多账号切换工具。浏览器添加账号、查看剩余额度并手动确认切换，凭证只保存在本机。",
             "inLanguage": "zh-CN",
-            "dateModified": "2026-12-08",
+            "dateModified": "2026-12-09",
             "isPartOf": {
               "@id": "https://liuzhao1225.github.io/codex-account-switcher/#website"
             },
@@ -82,14 +82,14 @@
             "description": "面向 macOS 与 Windows 用户的 Codex 多账号切换工具，通过浏览器登录添加一次，即可在桌面界面查看额度并手动切换。",
             "applicationCategory": "UtilitiesApplication",
             "applicationSubCategory": "ProductivityApplication",
-            "operatingSystem": ["macOS 14 or later (Apple Silicon)", "Windows 10/11 x64"],
-            "softwareVersion": "0.2.4",
+            "operatingSystem": ["macOS 14 or later (Apple Silicon & Intel)", "Windows 10/11 x64"],
+            "softwareVersion": "0.2.5",
             "dateCreated": "2026-08-17",
-            "datePublished": "2026-12-08",
-            "dateModified": "2026-12-08",
+            "datePublished": "2026-12-09",
+            "dateModified": "2026-12-09",
             "identifier": "github.com/liuzhao1225/codex-account-switcher",
             "isAccessibleForFree": true,
-            "downloadUrl": ["https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg", "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe"],
+            "downloadUrl": ["https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg", "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe"],
             "codeRepository": "https://github.com/liuzhao1225/codex-account-switcher",
             "sameAs": ["https://github.com/liuzhao1225/codex-account-switcher"],
             "subjectOf": {"@id": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/about/#webpage"},
@@ -205,7 +205,7 @@
                 "name": "支持哪些操作系统？",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "支持 macOS 14+（Apple Silicon）和 Windows 10/11 x64。macOS DMG 已签名并通过 Apple 公证；Windows 为免安装单文件 EXE，当前未做代码签名。两端都在同一个 GitHub Release 里下载。"
+                  "text": "支持 macOS 14+（Apple Silicon 与 Intel）和 Windows 10/11 x64。macOS DMG 已签名并通过 Apple 公证；Windows 为免安装单文件 EXE，当前未做代码签名。两端都在同一个 GitHub Release 里下载。"
                 }
               },
               {
@@ -270,13 +270,13 @@
             </h1>
             <p class="hero-summary hero-enter">把常用 Codex 账号添加一次，之后直接在 macOS 菜单栏或 Windows 托盘里查看额度并切换，不用碰终端，也不用改配置文件。</p>
             <div class="hero-actions hero-enter" data-platform-actions>
-              <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">下载 Mac 版</a>
+              <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg">下载 Mac 版</a>
               <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">下载 Windows 版</a>
               <a class="button button-secondary" href="guides/codex-multiple-accounts/">使用指南</a>
             </div>
             <p class="hero-os-note">
               <span class="hero-os-badge" data-platform-badge hidden></span>
-              <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.4 · macOS + Windows</a>
+              <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.5 · macOS + Windows</a>
             </p>
             <div class="download-guide" data-download-guide data-guide-base="guides/codex-multiple-accounts/" hidden role="status" aria-live="polite">
               <div class="download-guide-head">
@@ -333,7 +333,7 @@
             <div><dt>项目名</dt><dd>Codex Account Switcher</dd></div>
             <div><dt>简称</dt><dd>Codex Switcher · Codex profile switcher</dd></div>
             <div><dt>作者</dt><dd>刘朝 Zhao Liu · liuzhao1225</dd></div>
-            <div><dt>支持系统</dt><dd>macOS 14+ · Apple Silicon<br>Windows 10/11 · x64</dd></div>
+            <div><dt>支持系统</dt><dd>macOS 14+ · Apple Silicon &amp; Intel<br>Windows 10/11 · x64</dd></div>
             <div><dt>GitHub 仓库</dt><dd><a href="https://github.com/liuzhao1225/codex-account-switcher">liuzhao1225/codex-account-switcher</a></dd></div>
             <div><dt>开源协议</dt><dd>MIT · 免费开源</dd></div>
           </dl>
@@ -505,7 +505,7 @@
             </details>
             <details>
               <summary>支持哪些操作系统？</summary>
-              <p>支持 macOS 14+（Apple Silicon）和 Windows 10/11 x64。macOS DMG 已签名并通过 Apple 公证；Windows 为免安装单文件 EXE，当前未做代码签名。两端都在同一个 GitHub Release 里下载。</p>
+              <p>支持 macOS 14+（Apple Silicon 与 Intel）和 Windows 10/11 x64。macOS DMG 已签名并通过 Apple 公证；Windows 为免安装单文件 EXE，当前未做代码签名。两端都在同一个 GitHub Release 里下载。</p>
             </details>
             <details>
               <summary>这是 OpenAI 官方做的吗？</summary>
@@ -539,14 +539,14 @@
           <p class="eyebrow">MIT 开源 · 免费使用</p>
           <h2>下载 Codex Account Switcher</h2>
           <p class="download-summary">macOS 和 Windows 都从同一个 GitHub Release 获取，下载即用。</p>
-          <p class="release-note"><a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.4</a> · 同时提供 macOS DMG 与 Windows EXE</p>
+          <p class="release-note"><a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.5</a> · 同时提供 macOS DMG 与 Windows EXE</p>
           <div class="release-requirements">
             <span>macOS 14+</span>
-            <span>Apple Silicon</span>
+            <span>Apple Silicon &amp; Intel</span>
             <span>Windows 10/11 · x64</span>
           </div>
           <div class="download-actions" data-platform-actions>
-            <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">下载 Mac 版</a>
+            <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg">下载 Mac 版</a>
             <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">下载 Windows 版</a>
             <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher">查看源码</a>
           </div>

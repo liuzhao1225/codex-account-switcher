@@ -6,7 +6,7 @@ SCRIPT_DIR=${0:A:h}
 PROJECT_DIR=${SCRIPT_DIR:h}
 RESOURCE_BUNDLE="CodexAccountSwitcher_CodexAccountSwitcher.bundle"
 APP_ICON="$PROJECT_DIR/assets/AppIcon.icns"
-APP_VERSION=${RELEASE_VERSION:-0.2.4}
+APP_VERSION=${RELEASE_VERSION:-0.2.5}
 CODESIGN_IDENTITY=${CODESIGN_IDENTITY:--}
 
 cd "$PROJECT_DIR"
@@ -14,13 +14,29 @@ BUILD_ARGUMENTS=(-c release)
 if [[ "$(xcode-select -p 2>/dev/null || true)" == "/Library/Developer/CommandLineTools" ]]; then
     BUILD_ARGUMENTS+=(--build-system native)
 fi
-if [[ -n "${SWIFT_BUILD_ARCH:-}" ]]; then
-    BUILD_ARGUMENTS+=(--arch "$SWIFT_BUILD_ARCH")
+
+TARGET_ARCH=${SWIFT_BUILD_ARCH:-}
+if [[ "$TARGET_ARCH" == "universal" ]]; then
+    swift build "${BUILD_ARGUMENTS[@]}" --arch arm64 --product CodexAccountSwitcher
+    swift build "${BUILD_ARGUMENTS[@]}" --arch x86_64 --product CodexAccountSwitcher
+    ARM64_BUILD_DIR=$(swift build "${BUILD_ARGUMENTS[@]}" --arch arm64 --show-bin-path)
+    X86_64_BUILD_DIR=$(swift build "${BUILD_ARGUMENTS[@]}" --arch x86_64 --show-bin-path)
+    ASSET_BUILD_DIR="$ARM64_BUILD_DIR"
+    APP_OUTPUT_DIR="$PROJECT_DIR/.build/universal-apple-macosx/release"
+elif [[ -z "$TARGET_ARCH" ]]; then
+    swift build "${BUILD_ARGUMENTS[@]}" --product CodexAccountSwitcher
+    ASSET_BUILD_DIR=$(swift build "${BUILD_ARGUMENTS[@]}" --show-bin-path)
+    APP_OUTPUT_DIR="$ASSET_BUILD_DIR"
+elif [[ "$TARGET_ARCH" == "arm64" || "$TARGET_ARCH" == "x86_64" ]]; then
+    swift build "${BUILD_ARGUMENTS[@]}" --arch "$TARGET_ARCH" --product CodexAccountSwitcher
+    ASSET_BUILD_DIR=$(swift build "${BUILD_ARGUMENTS[@]}" --arch "$TARGET_ARCH" --show-bin-path)
+    APP_OUTPUT_DIR="$ASSET_BUILD_DIR"
+else
+    echo "Unsupported SWIFT_BUILD_ARCH: $TARGET_ARCH (expected arm64, x86_64, universal, or empty)" >&2
+    exit 1
 fi
 
-swift build "${BUILD_ARGUMENTS[@]}"
-BUILD_DIR=$(swift build "${BUILD_ARGUMENTS[@]}" --show-bin-path)
-APP_DIR="$BUILD_DIR/Codex Account Switcher.app"
+APP_DIR="$APP_OUTPUT_DIR/Codex Account Switcher.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -29,12 +45,37 @@ FRAMEWORKS_DIR="$CONTENTS_DIR/Frameworks"
 rm -rf "$APP_DIR"
 
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$FRAMEWORKS_DIR"
-ditto "$BUILD_DIR/Sparkle.framework" "$FRAMEWORKS_DIR/Sparkle.framework"
-cp "$BUILD_DIR/CodexAccountSwitcher" "$MACOS_DIR/CodexAccountSwitcher"
+ditto "$ASSET_BUILD_DIR/Sparkle.framework" "$FRAMEWORKS_DIR/Sparkle.framework"
+if [[ "$TARGET_ARCH" == "universal" ]]; then
+    lipo -create \
+        "$ARM64_BUILD_DIR/CodexAccountSwitcher" \
+        "$X86_64_BUILD_DIR/CodexAccountSwitcher" \
+        -output "$MACOS_DIR/CodexAccountSwitcher"
+else
+    cp "$ASSET_BUILD_DIR/CodexAccountSwitcher" "$MACOS_DIR/CodexAccountSwitcher"
+fi
 chmod 0755 "$MACOS_DIR/CodexAccountSwitcher"
-ditto "$BUILD_DIR/$RESOURCE_BUNDLE" "$RESOURCES_DIR/$RESOURCE_BUNDLE"
+ditto "$ASSET_BUILD_DIR/$RESOURCE_BUNDLE" "$RESOURCES_DIR/$RESOURCE_BUNDLE"
 ditto "$APP_ICON" "$RESOURCES_DIR/AppIcon.icns"
 cp "$PROJECT_DIR/LICENSE" "$RESOURCES_DIR/LICENSE.txt"
+
+if [[ "$TARGET_ARCH" == "universal" ]]; then
+    for universal_binary in \
+        "$MACOS_DIR/CodexAccountSwitcher" \
+        "$FRAMEWORKS_DIR/Sparkle.framework/Versions/B/Sparkle"; do
+        archs=" $(lipo -archs "$universal_binary") "
+        if [[ "$archs" != *" arm64 "* || "$archs" != *" x86_64 "* ]]; then
+            echo "Expected universal (arm64 + x86_64) binary at $universal_binary, got:$archs" >&2
+            exit 1
+        fi
+    done
+elif [[ -n "$TARGET_ARCH" ]]; then
+    archs=$(lipo -archs "$MACOS_DIR/CodexAccountSwitcher")
+    if [[ "$archs" != "$TARGET_ARCH" ]]; then
+        echo "Expected $TARGET_ARCH binary at $MACOS_DIR/CodexAccountSwitcher, got: $archs" >&2
+        exit 1
+    fi
+fi
 
 /usr/bin/plutil -create xml1 "$CONTENTS_DIR/Info.plist"
 /usr/bin/plutil -insert CFBundleDevelopmentRegion -string en "$CONTENTS_DIR/Info.plist"

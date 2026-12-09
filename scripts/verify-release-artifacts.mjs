@@ -2,10 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { validateMacFeed } from './prepare-macos-feed.mjs';
+import { macAssetName, validateMacFeed } from './prepare-macos-feed.mjs';
 import { readDefaultPublicKey, validateWindowsFeed, windowsAssetName } from './sign-windows-update.mjs';
 
-const macAssetName = 'Codex-Account-Switcher-macos-arm64.dmg';
 const macPublicKeyPath = new URL('./sparkle-public-key.txt', import.meta.url);
 
 export async function verifyReleaseArtifacts(
@@ -32,7 +31,7 @@ export async function verifyReleaseArtifacts(
     sizes[name] = data.length;
   }
   const xml = await fs.readFile(path.join(directory, 'appcast.xml'), 'utf8');
-  const macUpdate = validateMacFeed(xml, tag);
+  const macUpdate = validateMacFeed(xml, tag, macAssetName);
   const version = tag.slice(1);
   if (!xml.includes(`<sparkle:version>${version}</sparkle:version>`) ||
       !xml.includes(`<sparkle:shortVersionString>${version}</sparkle:shortVersionString>`)) {

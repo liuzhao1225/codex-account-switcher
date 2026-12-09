@@ -37,7 +37,7 @@ extension String {
 }
 
 public enum SwitcherVersion {
-    public static let current = "0.2.4"
+    public static let current = "0.2.5"
 }
 
 public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendable {

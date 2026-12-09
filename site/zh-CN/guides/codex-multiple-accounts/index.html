@@ -29,7 +29,7 @@
     <meta property="og:image:height" content="887">
     <meta property="og:image:alt" content="Codex Account Switcher 在 macOS 上展示多个 Codex 账号与每周用量">
     <meta property="article:published_time" content="2026-08-26">
-    <meta property="article:modified_time" content="2026-12-08">
+    <meta property="article:modified_time" content="2026-12-09">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Mac 与 Windows 切换 Codex 多账号：安装与排错指南">
     <meta name="twitter:description" content="在 Mac 和 Windows 上安装 Codex Account Switcher、通过浏览器添加账号、查看每周与 5 小时用量，以及常见报错的排查方法。">
@@ -37,8 +37,8 @@
 
     <link rel="dns-prefetch" href="https://github.com">
     <script>try{var t=localStorage.getItem("site-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
-    <link rel="stylesheet" href="../../../styles.css?v=20261208-fast">
-    <script src="../../../app.js?v=20261208-fast" defer></script>
+    <link rel="stylesheet" href="../../../styles.css?v=20261209-universal">
+    <script src="../../../app.js?v=20261209-universal" defer></script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -51,14 +51,14 @@
             "url": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/",
             "mainEntityOfPage": "https://liuzhao1225.github.io/codex-account-switcher/zh-CN/guides/codex-multiple-accounts/",
             "datePublished": "2026-08-26",
-            "dateModified": "2026-12-08",
+            "dateModified": "2026-12-09",
             "inLanguage": "zh-CN",
             "image": "https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png",
             "about": {
               "@type": "SoftwareApplication",
               "@id": "https://liuzhao1225.github.io/codex-account-switcher/#software",
               "name": "Codex Account Switcher",
-              "operatingSystem": ["macOS 14 or later (Apple Silicon)", "Windows 10/11 x64"],
+              "operatingSystem": ["macOS 14 or later (Apple Silicon & Intel)", "Windows 10/11 x64"],
               "applicationCategory": "UtilitiesApplication"
             },
             "author": {
@@ -155,7 +155,7 @@
             <p class="eyebrow">Mac 与 Windows 使用指南</p>
             <h1>在 Mac 和 Windows 上切换 Codex 多账号</h1>
             <p class="article-lede">从下载安装、浏览器添加账号、查看额度，到常见报错的排查都在这一页里。</p>
-            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">刘朝 Zhao Liu (liuzhao1225)</a> · 更新于 2026 年 12 月 8 日 · macOS 14+ (Apple Silicon) / Windows 10/11 x64</p>
+            <p class="article-meta">作者：<a href="../../about/creator/" rel="author">刘朝 Zhao Liu (liuzhao1225)</a> · 更新于 2026 年 12 月 9 日 · macOS 14+ (Apple Silicon &amp; Intel) / Windows 10/11 x64</p>
             <nav class="quick-triage" aria-label="快捷入口">
               <a class="triage-chip" href="#install-macos">Mac 安装</a>
               <a class="triage-chip" href="#install-windows">Windows 与 SmartScreen</a>
@@ -191,8 +191,8 @@
               <section id="requirements">
                 <h2>安装方法</h2>
                 <p>两端的共同前提：本机已经有可用的 Codex 运行环境，并且切换器与 Codex Desktop 使用同一个 Codex 目录（默认即可，除非你手动改过 <code>CODEX_HOME</code>）。</p>
-                <h3 id="install-macos">macOS（macOS 14+，Apple Silicon）</h3>
-                <p>下载 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">签名并公证的 DMG</a>，打开后把 Codex Account Switcher 拖进“应用程序”即可。启动后它会常驻在顶部菜单栏里。</p>
+                <h3 id="install-macos">macOS（macOS 14+，Apple Silicon 与 Intel）</h3>
+                <p>下载 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg">签名并公证的 DMG</a>，打开后把 Codex Account Switcher 拖进“应用程序”即可。启动后它会常驻在顶部菜单栏里。</p>
                 <h3 id="install-windows">Windows（Windows 10/11 x64）</h3>
                 <p>下载 <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Codex-Account-Switcher-windows-x64.exe</a>，放进一个固定文件夹里直接双击运行。单文件 EXE 已经打包好 .NET 和 Swift 运行时，不用额外装任何 SDK。因为目前没有购买 Windows 代码签名证书，首次启动可能会弹 SmartScreen 提示，点<strong>“更多信息 → 仍要运行”</strong>即可（Release 页同时提供 SHA-256 校验值供核对）。</p>
                 <p>点窗口右上角的关闭按钮会把窗口收进系统托盘；左键点托盘图标可重新呼出，右键点“退出”才会完全关闭。打包细节见 <a href="https://github.com/liuzhao1225/codex-account-switcher/blob/main/windows/README.md">windows/README.md</a>。</p>
@@ -277,7 +277,7 @@
                 <h2>准备好了？直接下载开用</h2>
                 <p>从同一个 GitHub Release 下载 macOS DMG 或 Windows EXE，也可以先翻翻源码。</p>
                 <div class="download-actions" data-platform-actions>
-                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">下载 Mac 版</a>
+                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg">下载 Mac 版</a>
                   <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">下载 Windows 版</a>
                   <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher">查看源码</a>
                 </div>

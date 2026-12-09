@@ -29,7 +29,7 @@
     <meta property="og:image:height" content="887">
     <meta property="og:image:alt" content="Codex Account Switcher showing separate Codex accounts and weekly usage on macOS">
     <meta property="article:published_time" content="2026-08-26">
-    <meta property="article:modified_time" content="2026-12-08">
+    <meta property="article:modified_time" content="2026-12-09">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="How Codex Accounts, Workspaces, and Local Auth Work">
     <meta name="twitter:description" content="A clear breakdown of Codex accounts, workspaces, CODEX_HOME, auth.json, and how Desktop and CLI sessions behave when you switch accounts.">
@@ -37,8 +37,8 @@
 
     <link rel="dns-prefetch" href="https://github.com">
     <script>try{var t=localStorage.getItem("site-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
-    <link rel="stylesheet" href="../../styles.css?v=20261208-fast">
-    <script src="../../app.js?v=20261208-fast" defer></script>
+    <link rel="stylesheet" href="../../styles.css?v=20261209-universal">
+    <script src="../../app.js?v=20261209-universal" defer></script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -51,7 +51,7 @@
             "url": "https://liuzhao1225.github.io/codex-account-switcher/guides/codex-account/",
             "mainEntityOfPage": "https://liuzhao1225.github.io/codex-account-switcher/guides/codex-account/",
             "datePublished": "2026-08-26",
-            "dateModified": "2026-12-08",
+            "dateModified": "2026-12-09",
             "inLanguage": "en",
             "image": "https://liuzhao1225.github.io/codex-account-switcher/assets/og-image.png",
             "about": [
@@ -125,7 +125,7 @@
             <p class="eyebrow">How it works</p>
             <h1>How Codex accounts, workspaces, and local auth work</h1>
             <p class="article-lede">When people say “Codex account,” they mean the ChatGPT or OpenAI login currently authenticated in Codex. That login controls which workspace, plan, and usage quota Desktop and CLI use.</p>
-            <p class="article-meta">By <a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · Updated December 8, 2026 · For Codex Desktop &amp; CLI</p>
+            <p class="article-meta">By <a href="../../about/creator/" rel="author">Zhao Liu (liuzhao1225)</a> · Updated December 9, 2026 · For Codex Desktop &amp; CLI</p>
             <figure class="article-visual">
               <img src="../../assets/account-switcher-usage.webp" width="624" height="500" alt="Three sample Codex accounts with separate weekly usage in Codex Account Switcher">
             </figure>
@@ -185,7 +185,7 @@
                       <tr><th scope="row">Sign out and back in</th><td>Occasional switching with zero extra tools.</td><td>Repeats browser sign-in every time.</td></tr>
                       <tr><th scope="row">Separate <code>CODEX_HOME</code> folders</th><td>Terminal workflows that run multiple CLI accounts side by side.</td><td>Manual env-var management; no unified Desktop UI.</td></tr>
                       <tr><th scope="row">ChatGPT web switcher</th><td>Switching between two accounts on ChatGPT web.</td><td>Doesn't cover Codex Desktop.</td></tr>
-                      <tr><th scope="row">Codex Account Switcher</th><td>One active Codex Desktop account at a time with usage visibility and quick manual switching.</td><td>Supports macOS 14+ (Apple Silicon) and Windows 10/11 x64; running CLI sessions need a new process.</td></tr>
+                      <tr><th scope="row">Codex Account Switcher</th><td>One active Codex Desktop account at a time with usage visibility and quick manual switching.</td><td>Supports macOS 14+ (Apple Silicon &amp; Intel) and Windows 10/11 x64; running CLI sessions need a new process.</td></tr>
                     </tbody>
                   </table>
                 </div>
@@ -222,7 +222,7 @@
                 <h2>Skip the sign-out loop</h2>
                 <p>Read the setup guide or grab the macOS DMG or Windows EXE directly.</p>
                 <div class="download-actions" data-platform-actions>
-                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg">Download for Mac</a>
+                  <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg">Download for Mac</a>
                   <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download for Windows</a>
                   <a class="button button-secondary" href="../switch-multiple-codex-accounts/">Read setup guide</a>
                 </div>

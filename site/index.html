@@ -40,8 +40,8 @@
 
     <link rel="dns-prefetch" href="https://github.com">
     <script>try{var t=localStorage.getItem("site-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
-    <link rel="stylesheet" href="styles.css?v=20261208-fast">
-    <script src="app.js?v=20261208-fast" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261209-universal">
+    <script src="app.js?v=20261209-universal" defer></script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -53,7 +53,7 @@
             "name": "Codex Account Switcher for macOS and Windows",
             "description": "Free, open-source macOS and Windows app for switching Codex accounts. Sign in once through your browser, check usage, and confirm every switch locally.",
             "inLanguage": "en",
-            "dateModified": "2026-12-08",
+            "dateModified": "2026-12-09",
             "isPartOf": {
               "@id": "https://liuzhao1225.github.io/codex-account-switcher/#website"
             },
@@ -83,14 +83,14 @@
             "description": "A native macOS and Windows app for switching personal, work, and client Codex accounts without Terminal commands or config-file editing.",
             "applicationCategory": "UtilitiesApplication",
             "applicationSubCategory": "ProductivityApplication",
-            "operatingSystem": ["macOS 14 or later (Apple Silicon)", "Windows 10/11 x64"],
-            "softwareVersion": "0.2.4",
+            "operatingSystem": ["macOS 14 or later (Apple Silicon & Intel)", "Windows 10/11 x64"],
+            "softwareVersion": "0.2.5",
             "dateCreated": "2026-08-17",
-            "datePublished": "2026-12-08",
-            "dateModified": "2026-12-08",
+            "datePublished": "2026-12-09",
+            "dateModified": "2026-12-09",
             "identifier": "github.com/liuzhao1225/codex-account-switcher",
             "isAccessibleForFree": true,
-            "downloadUrl": ["https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg", "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe"],
+            "downloadUrl": ["https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg", "https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe"],
             "codeRepository": "https://github.com/liuzhao1225/codex-account-switcher",
             "sameAs": ["https://github.com/liuzhao1225/codex-account-switcher"],
             "subjectOf": {"@id": "https://liuzhao1225.github.io/codex-account-switcher/about/#webpage"},
@@ -206,7 +206,7 @@
                 "name": "Which operating systems are supported?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "macOS 14+ on Apple Silicon and Windows 10/11 x64. The macOS DMG is signed and Apple-notarized; the portable Windows EXE is currently unsigned. Both ship in the same GitHub Release."
+                  "text": "macOS 14+ (Apple Silicon & Intel) and Windows 10/11 x64. The macOS DMG is signed and Apple-notarized; the portable Windows EXE is currently unsigned. Both ship in the same GitHub Release."
                 }
               },
               {
@@ -288,13 +288,13 @@
             </h1>
             <p class="hero-summary hero-enter">Sign in to each account once, then check usage and switch from the macOS menu bar or Windows tray. No terminal commands, no config files.</p>
             <div class="hero-actions hero-enter" data-platform-actions>
-              <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg" data-copy="downloadMac">Download for Mac</a>
+              <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg" data-copy="downloadMac">Download for Mac</a>
               <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download for Windows</a>
               <a class="button button-secondary" href="guides/switch-multiple-codex-accounts/">Read the guide</a>
             </div>
             <p class="hero-os-note">
               <span class="hero-os-badge" data-platform-badge hidden></span>
-              <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.4 · macOS + Windows</a>
+              <a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.5 · macOS + Windows</a>
             </p>
             <div class="download-guide" data-download-guide data-guide-base="guides/switch-multiple-codex-accounts/" hidden role="status" aria-live="polite">
               <div class="download-guide-head">
@@ -351,7 +351,7 @@
             <div><dt>Name</dt><dd>Codex Account Switcher</dd></div>
             <div><dt>Short name</dt><dd>Codex Switcher · Codex profile switcher</dd></div>
             <div><dt>Author</dt><dd>Zhao Liu · liuzhao1225</dd></div>
-            <div><dt>Platforms</dt><dd>macOS 14+ · Apple Silicon<br>Windows 10/11 · x64</dd></div>
+            <div><dt>Platforms</dt><dd>macOS 14+ · Apple Silicon &amp; Intel<br>Windows 10/11 · x64</dd></div>
             <div><dt>Repository</dt><dd><a href="https://github.com/liuzhao1225/codex-account-switcher">liuzhao1225/codex-account-switcher</a></dd></div>
             <div><dt>License</dt><dd>MIT · open source</dd></div>
           </dl>
@@ -526,7 +526,7 @@
             </details>
             <details>
               <summary>Which operating systems are supported?</summary>
-              <p>macOS 14+ on Apple Silicon and Windows 10/11 x64. The macOS DMG is signed and Apple-notarized; the portable Windows EXE is currently unsigned. Both ship in the same GitHub Release.</p>
+              <p>macOS 14+ (Apple Silicon &amp; Intel) and Windows 10/11 x64. The macOS DMG is signed and Apple-notarized; the portable Windows EXE is currently unsigned. Both ship in the same GitHub Release.</p>
             </details>
             <details>
               <summary>Is this an official OpenAI product?</summary>
@@ -568,14 +568,14 @@
           <p class="eyebrow" data-copy="downloadEyebrow">Free &amp; MIT open source</p>
           <h2 data-copy="downloadTitle">Download Codex Account Switcher</h2>
           <p class="download-summary" data-copy="downloadBody">Grab the macOS DMG or portable Windows EXE from the same GitHub Release.</p>
-          <p class="release-note"><a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.4</a> · macOS DMG &amp; Windows EXE</p>
+          <p class="release-note"><a href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest">v0.2.5</a> · macOS DMG &amp; Windows EXE</p>
           <div class="release-requirements">
             <span data-copy="requirementMac">macOS 14+</span>
-            <span data-copy="requirementChip">Apple Silicon</span>
+            <span data-copy="requirementChip">Apple Silicon &amp; Intel</span>
             <span data-copy="requirementLicense">Windows 10/11 · x64</span>
           </div>
           <div class="download-actions" data-platform-actions>
-            <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-arm64.dmg" data-copy="downloadMac">Download for Mac</a>
+            <a class="button" data-download-os="mac" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-macos-universal.dmg" data-copy="downloadMac">Download for Mac</a>
             <a class="button button-secondary" data-download-os="windows" href="https://github.com/liuzhao1225/codex-account-switcher/releases/latest/download/Codex-Account-Switcher-windows-x64.exe">Download for Windows</a>
             <a class="button button-secondary" href="https://github.com/liuzhao1225/codex-account-switcher" data-copy="viewSource">View source</a>
           </div>

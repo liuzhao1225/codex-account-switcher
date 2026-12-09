@@ -48,7 +48,7 @@ jobs:
     needs: validate
     runs-on: macos-26
     env:
-      SWIFT_BUILD_ARCH: arm64
+      SWIFT_BUILD_ARCH: universal
       RELEASE_VERSION: ${{ needs.validate.outputs.version }}
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
@@ -120,12 +120,15 @@ jobs:
           export CODESIGN_IDENTITY="$signing_identity"
           app_path=$(./scripts/package-local-app.sh | tail -n 1)
           app_archive="$RUNNER_TEMP/Codex-Account-Switcher.app.zip"
-          artifact=".build/artifacts/Codex-Account-Switcher-macos-arm64.dmg"
+          artifact=".build/artifacts/Codex-Account-Switcher-macos-universal.dmg"
           dmg_root="$RUNNER_TEMP/dmg-root"
 
           mkdir -p .build/artifacts
           codesign --verify --deep --strict --verbose=4 "$app_path"
           file "$app_path/Contents/MacOS/CodexAccountSwitcher"
+          app_archs=" $(lipo -archs "$app_path/Contents/MacOS/CodexAccountSwitcher") "
+          test "${app_archs#* arm64 }" != "$app_archs"
+          test "${app_archs#* x86_64 }" != "$app_archs"
 
           verify_notarization_json() {
             ruby -rjson -e '
@@ -191,6 +194,12 @@ jobs:
           test -s "$mount_point/LICENSE.txt"
           grep -Fq 'Copyright (c) 2026 liuzhao1225' "$mount_point/LICENSE.txt"
           codesign --verify --deep --strict --verbose=4 "$mounted_app"
+          mounted_archs=" $(lipo -archs "$mounted_app/Contents/MacOS/CodexAccountSwitcher") "
+          test "${mounted_archs#* arm64 }" != "$mounted_archs"
+          test "${mounted_archs#* x86_64 }" != "$mounted_archs"
+          sparkle_archs=" $(lipo -archs "$mounted_app/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle") "
+          test "${sparkle_archs#* arm64 }" != "$sparkle_archs"
+          test "${sparkle_archs#* x86_64 }" != "$sparkle_archs"
           xcrun stapler validate -v "$mounted_app"
           spctl --assess --type execute --verbose=4 "$mounted_app"
           hdiutil detach "$mount_point"
@@ -224,10 +233,10 @@ jobs:
       - name: Upload verified macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Codex-Account-Switcher-macos-arm64
+          name: Codex-Account-Switcher-macos-universal
           path: |
-            .build/artifacts/Codex-Account-Switcher-macos-arm64.dmg
-            .build/artifacts/Codex-Account-Switcher-macos-arm64.dmg.sha256
+            .build/artifacts/Codex-Account-Switcher-macos-universal.dmg
+            .build/artifacts/Codex-Account-Switcher-macos-universal.dmg.sha256
             .build/artifacts/appcast.xml
           if-no-files-found: error
 
@@ -254,8 +263,8 @@ jobs:
           set -euo pipefail
           node scripts/verify-release-artifacts.mjs dist "$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" \
-            dist/Codex-Account-Switcher-macos-arm64.dmg \
-            dist/Codex-Account-Switcher-macos-arm64.dmg.sha256 \
+            dist/Codex-Account-Switcher-macos-universal.dmg \
+            dist/Codex-Account-Switcher-macos-universal.dmg.sha256 \
             dist/Codex-Account-Switcher-windows-x64.exe \
             dist/Codex-Account-Switcher-windows-x64.exe.sha256 \
             dist/appcast.xml \
