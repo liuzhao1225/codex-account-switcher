@@ -61,7 +61,9 @@ struct AppUpdaterTests {
                 .compactMap { findButton(in: $0.contentView, accessibilityID: "SUStatusInstallAndRelaunch") }
                 .first
         )
-        installButton.performClick(nil)
+        // performClick runs a nested AppKit event loop that can leave a CFRunLoopStop pending for the
+        // Swift main executor's run loop; the test process then exits 0 without a summary.
+        _ = installButton.target?.perform(installButton.action, with: installButton)
 
         let choice = await readyChoice.value
         #expect(choice == .install)
