@@ -1008,9 +1008,13 @@ public struct CodexExecutableLocator: Sendable {
         var environment = environment
         #if !os(Windows)
         if explicitURL == nil {
-            let resolved = try Self.readLoginShellEnvironmentSync(environment: environment)
-            environment["PATH"] = resolved.path
-            environment["CODEX_CLI_PATH"] = resolved.codexCLIPath
+            do {
+                let resolved = try Self.readLoginShellEnvironmentSync(environment: environment)
+                environment["PATH"] = resolved.path
+                environment["CODEX_CLI_PATH"] = resolved.codexCLIPath
+            } catch {
+                environment = Self.fallbackEnvironment(environment)
+            }
         }
         #endif
         return try finalizeLaunchConfiguration(environment: environment, requireDirectExecutable: requireDirectExecutable)
@@ -1024,9 +1028,15 @@ public struct CodexExecutableLocator: Sendable {
         var environment = environment
         #if !os(Windows)
         if explicitURL == nil {
-            let resolved = try await Self.readLoginShellEnvironmentAsync(environment: environment, timeout: shellTimeout)
-            environment["PATH"] = resolved.path
-            environment["CODEX_CLI_PATH"] = resolved.codexCLIPath
+            do {
+                let resolved = try await Self.readLoginShellEnvironmentAsync(environment: environment, timeout: shellTimeout)
+                environment["PATH"] = resolved.path
+                environment["CODEX_CLI_PATH"] = resolved.codexCLIPath
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                environment = Self.fallbackEnvironment(environment)
+            }
         }
         #endif
         return try finalizeLaunchConfiguration(environment: environment, requireDirectExecutable: requireDirectExecutable)
@@ -1047,6 +1057,16 @@ public struct CodexExecutableLocator: Sendable {
     }
 
     #if !os(Windows)
+    /// A slow or broken login-shell profile (e.g. a conda hook stalling under launchd) must not make
+    /// every launch fail: use the inherited environment plus the install dirs a GUI app's minimal PATH lacks.
+    private static func fallbackEnvironment(_ environment: [String: String]) -> [String: String] {
+        var environment = environment
+        var entries = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] where !entries.contains(dir) { entries.append(dir) }
+        environment["PATH"] = entries.joined(separator: ":")
+        return environment
+    }
+
     private static func parseShellFields(_ bytes: Data, status: Int32) throws -> (path: String, codexCLIPath: String) {
         let fields = String(decoding: bytes, as: UTF8.self).split(separator: "\0", omittingEmptySubsequences: false)
         guard status == 0, fields.count >= 4 else {
