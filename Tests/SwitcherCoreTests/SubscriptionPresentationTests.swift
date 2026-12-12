@@ -46,85 +46,15 @@ struct SubscriptionPresentationTests {
         #expect(SubscriptionPresentation(state: .loaded(LiveSubscription(activeUntil: nil, planType: "Free", isActive: true, willRenew: false, isDelinquent: nil, fetchedAt: fetchedAt)), historical: nil).primary == .free)
         #expect(SubscriptionPresentation(state: .loaded(LiveSubscription(activeUntil: activeUntil, planType: "plus", isActive: false, willRenew: false, isDelinquent: true, fetchedAt: fetchedAt)), historical: nil).primary == .inactive)
         #expect(SubscriptionPresentation(state: .loaded(LiveSubscription(activeUntil: nil, planType: "team", isActive: true, willRenew: nil, isDelinquent: false, fetchedAt: fetchedAt)), historical: nil).primary == .active)
-    }
 
-    @Test @MainActor func cachedStartupStateRemainsExplicitAcrossLanguageSwitch() async throws {
-        let cached = LiveSubscription(
-            activeUntil: activeUntil,
-            planType: "plus",
-            isActive: true,
-            willRenew: true,
-            isDelinquent: false,
-            fetchedAt: fetchedAt
-        )
-        let directPresentation = SubscriptionPresentation(state: .cached(cached), historical: nil)
-        #expect(directPresentation.requiresUpdateImmediately)
-        #expect(directPresentation.isWaitingForRefresh)
-        #expect(directPresentation.refreshError == nil)
-        let directDetail = directPresentation.detailText(at: fetchedAt, language: .english, formatDay: day, formatTimestamp: timestamp)
-        #expect(directDetail.contains(L10n.string("subscription_refresh_pending", language: .english)))
-        #expect(!directDetail.contains(L10n.string("subscription_live_stale_hint", language: .english)))
-
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("switcher-cached-sub-\(UUID())")
-        let store = AccountStore(baseURL: root.appendingPathComponent("store"), activeHomeURL: root.appendingPathComponent("active"))
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let profile = AccountProfile(
-            id: UUID(),
-            displayName: "Cached",
-            email: "cached@example.test",
-            accountID: "cached-account",
-            createdAt: Date()
-        )
-        let home = try await store.createProfileDirectory(id: profile.id)
-        try TestAuthFixture.authJSON(accountID: "cached-account", email: "cached@example.test")
-            .write(to: home.appendingPathComponent("auth.json"))
-        try await store.addProfile(profile)
-        try await store.cacheLiveSubscription(cached, profile: profile)
-
-        let codex = CachedSubCodex()
-        let model = AccountController(
-            store: store,
-            codex: codex,
-            switchService: SwitchService(desktop: CachedSubDesktop(), store: store, codex: codex),
-            subscriptionClient: NoopSubscriptionClient()
-        )
-        await model.start()
-        #expect(model.subscriptionStates[profile.id] == .cached(cached))
-
-        await model.setLanguage(.simplifiedChinese)
-        #expect(model.subscriptionStates[profile.id] == .cached(cached))
-        let row = try #require(model.snapshot(includeStrings: false).accounts.first)
-        #expect(row.subscriptionStatus == "cached")
-        #expect(row.subscriptionView.isWaitingForRefresh)
-        #expect(row.subscriptionView.requiresUpdateImmediately)
-        let zhPrimary = row.subscriptionView.primaryText(at: fetchedAt, language: .simplifiedChinese, formatDay: day)
-        #expect(zhPrimary.contains(L10n.string("subscription_live_needs_update", language: .simplifiedChinese)))
-        let zhDetail = row.subscriptionView.detailText(
-            at: fetchedAt,
-            language: .simplifiedChinese,
-            formatDay: day,
-            formatTimestamp: timestamp
-        )
-        #expect(zhDetail.contains(L10n.string("subscription_refresh_pending", language: .simplifiedChinese)))
-    }
-}
-
-private actor CachedSubCodex: AccountClient {
-    func login(profileHome: URL) async throws -> AccountIdentity { throw CancellationError() }
-    func readIdentity(profileHome: URL) async throws -> AccountIdentity { throw CancellationError() }
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage { throw CancellationError() }
-    func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome { .reset }
-}
-
-private struct CachedSubDesktop: DesktopControlling {
-    func closeDesktop() async throws {}
-    func reopenDesktop() async throws {}
-}
-
-private struct NoopSubscriptionClient: SubscriptionClient {
-    func readSubscription(credential: Data, expectedAccountID: String?, expectedEmail: String?) async throws -> LiveSubscription {
-        throw LiveSubscriptionError.serverUnavailable
+        let cachedPresentation = SubscriptionPresentation(state: .cached(live), historical: nil)
+        #expect(cachedPresentation.requiresUpdateImmediately && cachedPresentation.isWaitingForRefresh && cachedPresentation.refreshError == nil)
+        let cachedDetailEN = cachedPresentation.detailText(at: fetchedAt, language: .english, formatDay: day, formatTimestamp: timestamp)
+        #expect(cachedDetailEN.contains(L10n.string("subscription_refresh_pending", language: .english)))
+        #expect(!cachedDetailEN.contains(L10n.string("subscription_live_stale_hint", language: .english)))
+        #expect(cachedPresentation.primaryText(at: fetchedAt, language: .simplifiedChinese, formatDay: day)
+            .contains(L10n.string("subscription_live_needs_update", language: .simplifiedChinese)))
+        #expect(cachedPresentation.detailText(at: fetchedAt, language: .simplifiedChinese, formatDay: day, formatTimestamp: timestamp)
+            .contains(L10n.string("subscription_refresh_pending", language: .simplifiedChinese)))
     }
 }

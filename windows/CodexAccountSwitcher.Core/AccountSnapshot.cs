@@ -13,9 +13,6 @@ public sealed record Profile(Guid Id, string DisplayName, string? Email, string?
 }
 public sealed record Usage(int RemainingPercent, DateTimeOffset ResetsAt,
     int? FiveHourRemainingPercent, DateTimeOffset? FiveHourResetsAt, int? ResetCreditsRemaining = null);
-public sealed record SubscriptionSnapshot(DateTimeOffset ActiveUntil, DateTimeOffset LastChecked);
-public sealed record LiveSubscription(DateTimeOffset? ActiveUntil, string PlanType, bool IsActive,
-    bool? WillRenew, bool? IsDelinquent, DateTimeOffset FetchedAt);
 public sealed record SubscriptionPresentation(
     string Primary,
     DateTimeOffset? ActiveUntil = null,
@@ -113,10 +110,6 @@ public sealed record AccountRow(
     Usage? Usage,
     string? UsageError,
     string UsageStatus = "loaded",
-    SubscriptionSnapshot? Subscription = null,
-    string SubscriptionStatus = "idle",
-    LiveSubscription? LiveSubscription = null,
-    string? SubscriptionError = null,
     string? Title = null,
     SubscriptionPresentation? SubscriptionView = null)
 {

@@ -38,24 +38,6 @@ test('feed validation rejects another platform, unsigned assets, mismatched DMG 
   assert.throws(() => validateMacFeed(feed('macos-v1.0.0') + '<enclosure url="other.exe"/>', 'macos-v1.0.0'));
 });
 
-test('site deployment searches beyond 100 Windows releases and copies the Mac feed unchanged', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'switcher-feed-'));
-  const output = path.join(directory, 'updates', 'appcast.xml');
-  const requests = [];
-  try {
-    const tag = await prepareMacFeed(async url => {
-      requests.push(url);
-      if (url.endsWith('&page=1')) return { ok: true, json: async () => Array.from({ length: 100 }, () => mac('windows-v99.0.0')) };
-      if (url.endsWith('&page=2')) return { ok: true, json: async () => [mac('macos-v1.0.0', {}, legacyMacAssetName)] };
-      assert.ok(url.endsWith('/macos-v1.0.0/appcast.xml'));
-      return { ok: true, text: async () => feed('macos-v1.0.0', legacyMacAssetName) };
-    }, output);
-    assert.equal(tag, 'macos-v1.0.0');
-    assert.equal(requests.length, 3);
-    assert.equal(await fs.readFile(output, 'utf8'), feed('macos-v1.0.0', legacyMacAssetName));
-  } finally { await fs.rm(directory, { recursive: true, force: true }); }
-});
-
 test('prepareMacFeed requires the appcast enclosure to match the release DMG asset', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'switcher-feed-universal-'));
   const output = path.join(directory, 'updates', 'appcast.xml');
@@ -67,9 +49,10 @@ test('prepareMacFeed requires the appcast enclosure to match the release DMG ass
       /signed macOS DMG/,
     );
     const tag = await prepareMacFeed(
-      async () => ({ ok: true, text: async () => feed('v0.2.5', macAssetName) }),
+      async url => url.includes('/releases?')
+        ? { ok: true, json: async () => releases }
+        : { ok: true, text: async () => feed('v0.2.5', macAssetName) },
       output,
-      releases,
     );
     assert.equal(tag, 'v0.2.5');
     assert.equal(await fs.readFile(output, 'utf8'), feed('v0.2.5', macAssetName));

@@ -304,7 +304,7 @@ private struct PollingFixture {
         model = AccountController(
             store: store,
             codex: client,
-            switchService: SwitchService(desktop: PollingDesktop(), store: store, codex: client)
+            switchService: SwitchService(desktop: NoopDesktop(), store: store, codex: client)
         )
     }
 
@@ -390,7 +390,7 @@ private actor GatedPollingClient: AccountClient {
         AccountIdentity(accountID: "poll-account", email: "poll@example.test")
     }
 
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+    func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         readCount += 1
         activeReads += 1
         maxConcurrentReads = max(maxConcurrentReads, activeReads)
@@ -429,11 +429,6 @@ private actor GatedPollingClient: AccountClient {
     func login(profileHome: URL) async throws -> AccountIdentity {
         throw CodexClientError.loginFailed("Fixture login is disabled.")
     }
-}
-
-private struct PollingDesktop: DesktopControlling {
-    func closeDesktop() async throws {}
-    func reopenDesktop() async throws {}
 }
 
 private final class HostLineCollector: @unchecked Sendable {

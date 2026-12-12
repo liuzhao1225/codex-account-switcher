@@ -125,7 +125,7 @@ struct AutoResetTests {
 
     @Test func olderSettingsKeepAutoResetOff() throws {
         #expect(!AppSettings.default.autoResetEnabled)
-        #expect(try !JSONDecoder().decode(AppSettings.self, from: Data(#"{"language":"system"}"#.utf8)).autoResetEnabled)
+        #expect(try !JSONDecoder().decode(AppSettings.self, from: Data(#"{}"#.utf8)).autoResetEnabled)
         #expect(try !JSONDecoder().decode(AppSettings.self, from: Data(#"{"resetExpiryExperimentEnabled":true}"#.utf8)).autoResetEnabled)
     }
 

@@ -256,10 +256,6 @@ public actor AccountStore: AccountStoring {
         return result
     }
 
-    public func cacheLiveSubscription(_ value: LiveSubscription, profile: AccountProfile) throws {
-        try cacheLiveSubscriptions([(profile, value)])
-    }
-
     public func cacheLiveSubscriptions(_ updates: [(profile: AccountProfile, value: LiveSubscription)]) throws {
         guard !updates.isEmpty else { return }
         let accounts = try registeredSubscriptionAccounts()
@@ -385,16 +381,8 @@ public actor AccountStore: AccountStoring {
                         expectedAccountID: profile.accountID,
                         expectedEmail: profile.email
                     )
-                    let savedPath = profileAuthURL(id: profile.id)
-                    let saved = (try? ParsedCredential.decode(
-                        readChecked(savedPath, maxBytes: ParsedCredential.maximumCredentialBytes)
-                    ))?.subscriptionSnapshot(
-                        expectedAccountID: profile.accountID,
-                        expectedEmail: profile.email
-                    )
-                    if let current, let saved {
-                        snapshots[profile.id] = current.lastChecked >= saved.lastChecked ? current : saved
-                    } else if let snapshot = current ?? saved {
+                    let saved = decodeSubscriptionSnapshot(at: profileAuthURL(id: profile.id), for: profile)
+                    if let snapshot = Self.latestSubscriptionSnapshot(current: current, saved: saved) {
                         snapshots[profile.id] = snapshot
                     }
                 } else if let snapshot = parsed.subscriptionSnapshot(
@@ -419,50 +407,52 @@ public actor AccountStore: AccountStoring {
     ) -> [UUID: SubscriptionSnapshot] {
         var snapshots: [UUID: SubscriptionSnapshot] = [:]
         snapshots.reserveCapacity(profiles.count)
-        var activeParsed: ParsedCredential?
-        if activeAccountID != nil {
-            activeParsed = try? ParsedCredential.decode(
-                readChecked(activeAuthURL, maxBytes: ParsedCredential.maximumCredentialBytes)
-            )
-        }
+        let activeParsed: ParsedCredential? = activeAccountID == nil ? nil : try? ParsedCredential.decode(
+            readChecked(activeAuthURL, maxBytes: ParsedCredential.maximumCredentialBytes)
+        )
         for profile in profiles {
-            let savedPath = profileAuthURL(id: profile.id)
-            let saved = (try? ParsedCredential.decode(
-                readChecked(savedPath, maxBytes: ParsedCredential.maximumCredentialBytes)
-            ))?.subscriptionSnapshot(
-                expectedAccountID: profile.accountID,
-                expectedEmail: profile.email
-            )
-            if profile.id == activeAccountID,
-               let current = activeParsed?.subscriptionSnapshot(
-                   expectedAccountID: profile.accountID,
-                   expectedEmail: profile.email
-               ) {
-                snapshots[profile.id] = saved.map { current.lastChecked >= $0.lastChecked ? current : $0 } ?? current
-            } else if let saved {
-                snapshots[profile.id] = saved
+            let saved = decodeSubscriptionSnapshot(at: profileAuthURL(id: profile.id), for: profile)
+            let current = profile.id == activeAccountID
+                ? activeParsed?.subscriptionSnapshot(expectedAccountID: profile.accountID, expectedEmail: profile.email)
+                : nil
+            if let snapshot = Self.latestSubscriptionSnapshot(current: current, saved: saved) {
+                snapshots[profile.id] = snapshot
             }
         }
         return snapshots
     }
 
     public func readSubscriptionSnapshot(profile: AccountProfile, isActive: Bool) -> SubscriptionSnapshot? {
-        func read(_ path: URL) -> SubscriptionSnapshot? {
-            guard let parsed = try? ParsedCredential.decode(
-                readChecked(path, maxBytes: ParsedCredential.maximumCredentialBytes)
-            ) else { return nil }
-            return parsed.subscriptionSnapshot(
-                expectedAccountID: profile.accountID,
-                expectedEmail: profile.email
-            )
-        }
-
-        let saved = read(profileAuthURL(id: profile.id))
+        let saved = decodeSubscriptionSnapshot(at: profileAuthURL(id: profile.id), for: profile)
         guard isActive else { return saved }
-        let current = read(activeAuthURL)
-        guard let current else { return saved }
-        guard let saved else { return current }
-        return current.lastChecked >= saved.lastChecked ? current : saved
+        let current = decodeSubscriptionSnapshot(at: activeAuthURL, for: profile)
+        return Self.latestSubscriptionSnapshot(current: current, saved: saved)
+    }
+
+    private func decodeSubscriptionSnapshot(at path: URL, for profile: AccountProfile) -> SubscriptionSnapshot? {
+        guard let parsed = try? ParsedCredential.decode(
+            readChecked(path, maxBytes: ParsedCredential.maximumCredentialBytes)
+        ) else { return nil }
+        return parsed.subscriptionSnapshot(
+            expectedAccountID: profile.accountID,
+            expectedEmail: profile.email
+        )
+    }
+
+    private static func latestSubscriptionSnapshot(
+        current: SubscriptionSnapshot?,
+        saved: SubscriptionSnapshot?
+    ) -> SubscriptionSnapshot? {
+        switch (current, saved) {
+        case let (current?, saved?):
+            current.lastChecked >= saved.lastChecked ? current : saved
+        case let (current?, nil):
+            current
+        case let (nil, saved?):
+            saved
+        case (nil, nil):
+            nil
+        }
     }
 
     public func activeCodexHome() -> URL { activeHomeURL }
@@ -478,11 +468,6 @@ public actor AccountStore: AccountStoring {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: false)
         try restrictPermissions(directory, directory: true)
         return directory
-    }
-
-    @available(*, deprecated, message: "Use syncActiveCredential or createProfileDirectory and addProfile instead")
-    public func importCurrentProfile(_ profile: AccountProfile) throws {
-        try seedActiveProfile(profile)
     }
 
     func seedActiveProfile(_ profile: AccountProfile) throws {
@@ -555,15 +540,6 @@ public actor AccountStore: AccountStoring {
             try saveRegistry(current)
         }
         return current
-    }
-
-    /// The live login determines the active profile. Identify and save the same credential bytes.
-    public func syncActiveCredential() throws -> AccountRegistry {
-        guard let (bytes, identity) = try readActiveCredential() else {
-            return try clearActiveAccountIfMissing()
-        }
-        try registerActiveIdentity(identity, credential: bytes)
-        return try loadRegistry()
     }
 
     /// Stop the matching resident reader before replacing its credential. Recheck

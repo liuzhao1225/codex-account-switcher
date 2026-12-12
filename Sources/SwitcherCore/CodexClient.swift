@@ -11,7 +11,7 @@ import AppKit
 import SwitcherPlatform
 #endif
 
-public enum JSONValue: Decodable, Sendable {
+enum JSONValue: Sendable {
     case object([String: JSONValue])
     case array([JSONValue])
     case string(String)
@@ -19,41 +19,24 @@ public enum JSONValue: Decodable, Sendable {
     case bool(Bool)
     case null
 
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if container.decodeNil() {
-            self = .null
-        } else if let value = try? container.decode(Bool.self) {
-            self = .bool(value)
-        } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
-        } else if let value = try? container.decode(String.self) {
-            self = .string(value)
-        } else if let value = try? container.decode([JSONValue].self) {
-            self = .array(value)
-        } else {
-            self = .object(try container.decode([String: JSONValue].self))
-        }
-    }
-
-    public var objectValue: [String: JSONValue]? {
+    var objectValue: [String: JSONValue]? {
         guard case let .object(value) = self else { return nil }
         return value
     }
 
-    public var stringValue: String? {
+    var stringValue: String? {
         guard case let .string(value) = self else { return nil }
         return value
     }
 
-    public var doubleValue: Double? {
+    var doubleValue: Double? {
         guard case let .number(value) = self else { return nil }
         return value
     }
 
-    public var intValue: Int? { doubleValue.flatMap(Int.init(exactly:)) }
+    var intValue: Int? { doubleValue.flatMap(Int.init(exactly:)) }
 
-    public var boolValue: Bool? {
+    var boolValue: Bool? {
         guard case let .bool(value) = self else { return nil }
         return value
     }
@@ -1000,26 +983,6 @@ public struct CodexExecutableLocator: Sendable {
         throw CodexClientError.executableNotFound
     }
 
-    @available(*, deprecated, renamed: "launchConfigurationAsync")
-    public func launchConfiguration(
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        requireDirectExecutable: Bool = false
-    ) throws -> (executable: URL, environment: [String: String]) {
-        var environment = environment
-        #if !os(Windows)
-        if explicitURL == nil {
-            do {
-                let resolved = try Self.readLoginShellEnvironmentSync(environment: environment)
-                environment["PATH"] = resolved.path
-                environment["CODEX_CLI_PATH"] = resolved.codexCLIPath
-            } catch {
-                environment = Self.fallbackEnvironment(environment)
-            }
-        }
-        #endif
-        return try finalizeLaunchConfiguration(environment: environment, requireDirectExecutable: requireDirectExecutable)
-    }
-
     public func launchConfigurationAsync(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         requireDirectExecutable: Bool = false,
@@ -1073,20 +1036,6 @@ public struct CodexExecutableLocator: Sendable {
             throw CodexClientError.processLaunchFailed("Could not read the login shell's Codex path.")
         }
         return (String(fields[fields.count - 3]), String(fields[fields.count - 2]))
-    }
-
-    private static func readLoginShellEnvironmentSync(environment: [String: String]) throws -> (path: String, codexCLIPath: String) {
-        let shell = Process()
-        let output = Pipe()
-        shell.executableURL = URL(fileURLWithPath: environment["SHELL"] ?? "/bin/zsh")
-        shell.arguments = ["-l", "-c", "printf '\\0%s\\0%s\\0' \"$PATH\" \"$CODEX_CLI_PATH\""]
-        shell.environment = environment
-        shell.standardOutput = output
-        shell.standardError = FileHandle.nullDevice
-        try shell.run()
-        let bytes = output.fileHandleForReading.readDataToEndOfFile()
-        shell.waitUntilExit()
-        return try parseShellFields(bytes, status: shell.terminationStatus)
     }
 
     private static func readLoginShellEnvironmentAsync(
@@ -1355,7 +1304,6 @@ public enum ResetCreditOutcome: String, Codable, Sendable {
 }
 
 public protocol AccountClient: CodexIdentityReading {
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage
     func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage
     func stopUsageSessions() async throws
     func stopUsageSession(profileHome: URL) async throws
@@ -1366,8 +1314,8 @@ public protocol AccountClient: CodexIdentityReading {
 }
 
 extension AccountClient {
-    public func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
-        try await readWeeklyUsage(profileHome: profileHome)
+    public func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+        try await readWeeklyUsage(profileHome: profileHome, expectedAccountID: nil)
     }
     public func stopUsageSessions() async throws {}
     public func stopUsageSession(profileHome: URL) async throws { try await stopUsageSessions() }
@@ -1447,10 +1395,6 @@ public struct CodexClient: AccountClient {
             try await session.request(.account(refreshToken: false), id: 1, timeout: requestTimeout)
         }
         return try parseIdentity(result, profileHome: profileHome)
-    }
-
-    public func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
-        try await readWeeklyUsage(profileHome: profileHome, expectedAccountID: nil)
     }
 
     public func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {

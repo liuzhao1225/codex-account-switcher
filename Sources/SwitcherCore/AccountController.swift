@@ -68,7 +68,6 @@ open class AccountController {
     private var usageTeardownTask: Task<Void, Never>?
     private var backgroundPollTask: Task<Void, Never>?
     private var backgroundPollGeneration = UUID()
-    private var backgroundUsageRefreshInterval: Duration = .seconds(300)
     private var isBackgroundUsageRefreshEnabled = false
     private var addAccountTask: Task<Void, Never>?
     private var settingsSaveTail: Task<Void, Never>?
@@ -247,7 +246,6 @@ open class AccountController {
     public func startBackgroundUsageRefresh(every interval: Duration = .seconds(300)) async {
         let generation = UUID()
         backgroundPollGeneration = generation
-        backgroundUsageRefreshInterval = interval
         isBackgroundUsageRefreshEnabled = true
         backgroundPollTask?.cancel()
         backgroundPollTask = nil

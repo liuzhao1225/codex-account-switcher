@@ -42,3 +42,8 @@ enum TestAuthFixture {
         return try JSONSerialization.data(withJSONObject: ["tokens": tokens], options: .sortedKeys)
     }
 }
+
+struct NoopDesktop: DesktopControlling {
+    func closeDesktop() async throws {}
+    func reopenDesktop() async throws {}
+}

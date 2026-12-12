@@ -13,13 +13,13 @@ CheckSupport.Require(CoreClient.IsSafeSignInURL(new Uri("http://[::1]:1455/callb
 CheckSupport.Require(!CoreClient.IsSafeSignInURL(new Uri("http://example.com/login")), "Remote plain-HTTP sign-in must be rejected.");
 CheckSupport.Require(!CoreClient.IsSafeSignInURL(new Uri("file:///C:/Windows/System32/cmd.exe")), "File URI sign-in must be rejected.");
 
-if (args.FirstOrDefault() is "desktop-close" or "desktop-close-fixture") {
+if (args.FirstOrDefault() == "desktop-close") {
     var fixture = args.ElementAtOrDefault(1);
     if (string.IsNullOrWhiteSpace(fixture) || !File.Exists(fixture)) {
         Console.Error.WriteLine("Pass the built ChatGPT.exe desktop fixture path to run the isolated close and update check.");
         return 1;
     }
-    return await DesktopCloseChecks.RunAsync(fixture, verifyInstalledPackage: args[0] == "desktop-close");
+    return await DesktopCloseChecks.RunAsync(fixture, verifyInstalledPackage: true);
 }
 
 if (args.FirstOrDefault() == "host-exit") {

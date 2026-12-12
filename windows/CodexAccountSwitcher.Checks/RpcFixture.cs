@@ -53,8 +53,7 @@ internal static class RpcFixture
             var method = message.GetProperty("method").GetString();
             await File.AppendAllTextAsync(Path.Combine(home, "requests"), method + "\n");
             if ((scenario == "hold-initialize" && method == "initialize") ||
-                (scenario == "hold-quota" && method == "account/rateLimits/read") ||
-                (scenario == "hold-identity" && method == "account/read")) {
+                (scenario == "hold-quota" && method == "account/rateLimits/read")) {
                 while (!File.Exists(Path.Combine(home, "release"))) await Task.Delay(10);
             }
             if (scenario == "timeout" || (scenario == "quota-timeout" && method == "account/rateLimits/read")) continue;

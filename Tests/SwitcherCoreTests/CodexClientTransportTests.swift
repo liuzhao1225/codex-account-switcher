@@ -175,8 +175,7 @@ private let fixtureExecutable: String? = {
             }
 
             if ((strcmp(scenario, "hold-initialize") == 0 && strcmp(method, "initialize") == 0) ||
-                (strcmp(scenario, "hold-quota") == 0 && strcmp(method, "account/rateLimits/read") == 0) ||
-                (strcmp(scenario, "hold-identity") == 0 && strcmp(method, "account/read") == 0)) {
+                (strcmp(scenario, "hold-quota") == 0 && strcmp(method, "account/rateLimits/read") == 0)) {
                 while (access(release_path, F_OK) != 0) {
                     usleep(10000);
                 }

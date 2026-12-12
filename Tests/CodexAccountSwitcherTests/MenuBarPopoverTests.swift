@@ -130,7 +130,7 @@ private struct LayoutClient: AccountClient {
     func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome {
         throw CodexClientError.remoteError(code: nil, message: "Unexpected reset consumption in this fixture.")
     }
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+    func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         throw CodexClientError.loginFailed("Layout test must not request usage")
     }
     func login(profileHome: URL) async throws -> AccountIdentity {

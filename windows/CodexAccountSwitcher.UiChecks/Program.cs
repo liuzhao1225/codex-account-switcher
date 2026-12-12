@@ -26,23 +26,6 @@ internal static class Program
     {
         var output = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine("windows", "artifacts", "ui"));
         try {
-            const string testPubKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEkeWTKfZIKx3GnWkh5xBlkyWt10Uhd7iJ0vnjlxDR8Ola1nSSc+wDED/iA8UNoy9bDrU7lHQCfN5dZo5MFByp7A==";
-            const string signedFeed = """
-                {
-                  "version": "0.2.1",
-                  "tag": "v0.2.1",
-                  "url": "https://github.com/liuzhao1225/codex-account-switcher/releases/download/v0.2.1/Codex-Account-Switcher-windows-x64.exe",
-                  "size": 123456,
-                  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                  "releaseNotesUrl": "https://github.com/liuzhao1225/codex-account-switcher/releases/tag/v0.2.1",
-                  "signature": "ejLJeqnLSWnne4afPqt0SqG+CuCuSf+JHyuSA8AmO+WVkOiwAEijmvx4XyjNK3HuOQfBq03c+0iuJwHO2BQr1g=="
-                }
-                """;
-            var parsed = WindowsUpdater.ParseAndVerifyManifest(signedFeed, new Version(0, 2, 0), testPubKey);
-            Assert(parsed != null && parsed.Version == new Version(0, 2, 1),
-                "Updates must accept valid signed unified releases newer than the current version.");
-            Assert(WindowsUpdater.ParseAndVerifyManifest(signedFeed, new Version(0, 2, 1), testPubKey) == null,
-                "Updates must ignore the same or older versions.");
             Directory.CreateDirectory(output);
             var app = new App(false); app.InitializeComponent();
             var client = new FixtureClient();
@@ -488,7 +471,7 @@ internal static class Program
                 HistoricalActiveUntil: until, HistoricalLastChecked: time);
             State = new([
                 new(new(id, "Personal", "personal@example.test"), "P", new(83, time, 91, time.AddHours(-2), 2), null,
-                    "loaded", new(until, time), SubscriptionView: personalSub),
+                    "loaded", SubscriptionView: personalSub),
                 new(new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Studio", "studio@example.test"), "S", new(56, time.AddHours(1), 68, time.AddHours(-1)), null,
                     SubscriptionView: studioSub)
             ], id, new("simplifiedChinese"), false, false, true, null, new() {

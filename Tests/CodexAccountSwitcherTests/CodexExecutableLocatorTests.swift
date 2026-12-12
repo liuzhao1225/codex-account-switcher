@@ -128,16 +128,20 @@ struct CodexExecutableLocatorTests {
         }
     }
 
-    @Test func asyncLoginShellTimesOutEvenWhenBackgroundChildHoldsStdoutOpen() async throws {
+    @Test func asyncLoginShellTimesOutEvenWhenBackgroundChildHoldsStdoutOpenAndFallsBackToPATH() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("codex-shell-timeout-\(UUID())")
+        let bin = root.appendingPathComponent("bin")
+        let codex = bin.appendingPathComponent("codex")
         let pidFile = root.appendingPathComponent("child.pid")
         let startedFile = root.appendingPathComponent("started")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         defer {
             Self.terminateRecordedProcess(at: pidFile)
             try? FileManager.default.removeItem(at: root)
         }
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: codex)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: codex.path)
 
         try Data("""
         sleep 30 &
@@ -148,14 +152,14 @@ struct CodexExecutableLocatorTests {
 
         let clock = ContinuousClock()
         let start = clock.now
-        // The probe times out, then the locator falls back to the inherited PATH; with no codex
-        // anywhere the outcome is executableNotFound (or a Desktop-bundled CLI on dev machines).
-        _ = try? await CodexExecutableLocator().launchConfigurationAsync(
-            environment: ["SHELL": "/bin/sh", "HOME": root.path, "PATH": "/usr/bin:/bin"],
+        let launch = try await CodexExecutableLocator().launchConfigurationAsync(
+            environment: ["SHELL": "/bin/sh", "HOME": root.path, "PATH": "\(bin.path):/usr/bin:/bin"],
             shellTimeout: .milliseconds(200)
         )
         #expect(start.duration(to: clock.now) < .seconds(3))
         #expect(FileManager.default.fileExists(atPath: startedFile.path))
+        #expect(launch.executable == codex)
+        #expect(launch.environment["CODEX_CLI_PATH"] == nil)
     }
 
     @Test func asyncLoginShellRespectsPreAndMidFlightCancellation() async throws {
@@ -248,17 +252,6 @@ struct CodexExecutableLocatorTests {
         return (root, shell.path, bin, codex)
     }
 
-    @Test func loginShellTimeoutFallsBackToInheritedPATH() async throws {
-        let f = try Self.fallbackFixture(shellBody: "exec sleep 30")
-        defer { try? FileManager.default.removeItem(at: f.root) }
-        let launch = try await CodexExecutableLocator().launchConfigurationAsync(
-            environment: ["SHELL": f.shell, "HOME": f.root.path, "PATH": "\(f.bin.path):/usr/bin:/bin"],
-            shellTimeout: .milliseconds(200)
-        )
-        #expect(launch.executable == f.codex)
-        #expect(launch.environment["CODEX_CLI_PATH"] == nil)
-    }
-
     @Test func loginShellFailureFallsBackAndAugmentsPATH() async throws {
         let f = try Self.fallbackFixture(shellBody: "exit 3")
         defer { try? FileManager.default.removeItem(at: f.root) }
@@ -275,18 +268,6 @@ struct CodexExecutableLocatorTests {
             environment: ["SHELL": f.shell, "HOME": f.root.path, "PATH": withBrew]
         )
         #expect(again.environment["PATH"] == withBrew + ":/usr/local/bin")
-    }
-
-    @Test func loginShellFallbackStillPropagatesCancellation() async throws {
-        let f = try Self.fallbackFixture(shellBody: "exec sleep 30")
-        defer { try? FileManager.default.removeItem(at: f.root) }
-        let env = ["SHELL": f.shell, "HOME": f.root.path, "PATH": "\(f.bin.path):/usr/bin:/bin"]
-        let task = Task {
-            try await CodexExecutableLocator().launchConfigurationAsync(environment: env, shellTimeout: .seconds(10))
-        }
-        try await Task.sleep(for: .milliseconds(200))
-        task.cancel()
-        await #expect(throws: CancellationError.self) { _ = try await task.value }
     }
 
     private static func terminateRecordedProcess(at pidFile: URL) {

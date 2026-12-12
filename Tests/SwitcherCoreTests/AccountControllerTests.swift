@@ -85,29 +85,24 @@ struct AccountControllerTests {
         let second = AccountController(
             store: fixture.store,
             codex: fixture.client,
-            switchService: SwitchService(desktop: FixtureDesktop(), store: fixture.store, codex: fixture.client)
+            switchService: SwitchService(desktop: NoopDesktop(), store: fixture.store, codex: fixture.client)
         )
         await second.start()
         await second.start()
+        let activeID = second.activeAccountID
         #expect(second.accounts.count == 1)
         #expect(second.accounts.first?.accountID == "different-workspace")
-        #expect(second.activeAccountID == second.accounts.first?.id)
+        #expect(activeID == second.accounts.first?.id)
         #expect(second.activeIdentityConfirmed)
         #expect(second.visibleError == nil)
         #expect(try Data(contentsOf: fixture.active.appendingPathComponent("auth.json")) == credential)
-    }
 
-    @Test func registerUsesLocalIdentityAndPreservesProfileWithoutAnRPC() async throws {
-        let fixture = try ControllerFixture()
-        defer { fixture.clean() }
-        try fixture.writeActiveCredential()
-        await fixture.model.start()
-        let id = fixture.model.activeAccountID
-        await fixture.model.registerCurrentAccount()
-        #expect(fixture.model.accounts.count == 1)
-        #expect(fixture.model.activeAccountID == id)
+        // Registering the already-active credential stays local without issuing an identity RPC.
+        await second.registerCurrentAccount()
+        await second.waitForWeeklyUsageRefresh()
+        #expect(second.accounts.count == 1)
+        #expect(second.activeAccountID == activeID)
         #expect(await fixture.client.identityReads == 0)
-        await fixture.model.waitForWeeklyUsageRefresh()
     }
 
     @Test(arguments: [false, true])
@@ -478,7 +473,7 @@ private actor BlockingLoginClient: AccountClient {
         AccountIdentity(accountID: "acc-1", email: "one@example.test")
     }
 
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+    func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         WeeklyUsage(remainingPercent: 50, resetsAt: Date(timeIntervalSince1970: 2_000_000_000))
     }
 
@@ -517,7 +512,7 @@ private struct ControllerFixture {
         store = AccountStore(baseURL: root.appendingPathComponent("store"), activeHomeURL: active)
         client = FixtureClient()
         model = AccountController(store: store, codex: client,
-            switchService: SwitchService(desktop: FixtureDesktop(), store: store, codex: client))
+            switchService: SwitchService(desktop: NoopDesktop(), store: store, codex: client))
     }
     func writeActiveCredential() throws {
         try TestAuthFixture.authJSON(
@@ -571,9 +566,6 @@ private actor FixtureClient: AccountClient {
         identityReads += 1
         return AccountIdentity(accountID: "demo-account", email: "demo@example.test")
     }
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
-        try await readWeeklyUsage(profileHome: profileHome, expectedAccountID: nil)
-    }
     func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         lastExpectedAccountID = expectedAccountID
         if let usageError { throw usageError }
@@ -590,9 +582,4 @@ private actor FixtureClient: AccountClient {
     func login(profileHome: URL) async throws -> AccountIdentity {
         throw CodexClientError.loginFailed("Fixture login is disabled.")
     }
-}
-
-private struct FixtureDesktop: DesktopControlling {
-    func closeDesktop() async throws {}
-    func reopenDesktop() async throws {}
 }

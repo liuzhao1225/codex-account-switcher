@@ -9,10 +9,6 @@ public struct AccountSnapshot: Encodable, Sendable {
         public let usage: WeeklyUsage?
         public let usageError: String?
         public let usageStatus: String
-        public let subscription: SubscriptionSnapshot?
-        public let subscriptionStatus: String
-        public let liveSubscription: LiveSubscription?
-        public let subscriptionError: String?
         public let subscriptionView: SubscriptionPresentation
     }
     public let accounts: [Row]
@@ -28,11 +24,6 @@ public struct AccountSnapshot: Encodable, Sendable {
 }
 
 extension AccountController {
-    @available(*, deprecated, message: "Use snapshot(includeStrings:) instead")
-    public var snapshot: AccountSnapshot {
-        snapshot(includeStrings: true)
-    }
-
     public func snapshot(includeStrings: Bool) -> AccountSnapshot {
         AccountSnapshot(
             accounts: accounts.map { account in
@@ -46,10 +37,6 @@ extension AccountController {
                     usage: usageState?.displayedUsage,
                     usageError: usageState?.presentationError,
                     usageStatus: usageState?.presentationStatus ?? "idle",
-                    subscription: historical,
-                    subscriptionStatus: subState.presentationStatus,
-                    liveSubscription: subState.displayedSubscription,
-                    subscriptionError: subState.refreshError,
                     subscriptionView: SubscriptionPresentation(state: subState, historical: historical)
                 )
             },
@@ -72,17 +59,5 @@ private extension UsageViewState {
     }
     var presentationError: String? {
         switch self { case let .stale(_, error), let .unavailable(error): error; default: nil }
-    }
-}
-
-private extension LiveSubscriptionState {
-    var presentationStatus: String {
-        switch self {
-        case .idle: "idle"
-        case .cached: "cached"
-        case .loaded: "loaded"
-        case .stale: "stale"
-        case .unavailable: "unavailable"
-        }
     }
 }
