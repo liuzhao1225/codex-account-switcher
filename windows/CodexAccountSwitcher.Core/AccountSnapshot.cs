@@ -136,7 +136,8 @@ public sealed record AccountSnapshot(
     bool ActiveIdentityConfirmed,
     string? Error,
     Dictionary<string, string>? Strings,
-    int? ActiveRemainingPercent = null)
+    int? ActiveRemainingPercent = null,
+    string? ActiveUsageWindow = null)
 {
     public static AccountSnapshot Empty { get; } = new([], null, new(), false, false, true, null, []);
     public string Text(string key) => Strings != null && Strings.TryGetValue(key, out var value) ? value : key;

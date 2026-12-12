@@ -199,7 +199,12 @@ public partial class App : Application
         var percent = ActiveTrayPercent();
         RefreshTrayIcon(percent);
         var active = client.State.Accounts.FirstOrDefault(row => row.Profile.Id == client.State.ActiveAccountID);
-        var label = active == null ? "Codex Account Switcher" : active.Profile.DisplayName + (percent != null ? " · " + percent + "%" : "");
+        var windowSuffix = percent != null && client.State.ActiveUsageWindow is "fiveHour" or "weekly"
+            ? " (" + client.State.Text(client.State.ActiveUsageWindow == "fiveHour" ? "five_hour" : "weekly") + ")"
+            : "";
+        var label = active == null
+            ? "Codex Account Switcher"
+            : active.Profile.DisplayName + (percent != null ? " · " + percent + "%" + windowSuffix : "");
         tray.Text = label.Length > 63 ? label[..63] : label;
     }
     private int? ActiveTrayPercent() =>

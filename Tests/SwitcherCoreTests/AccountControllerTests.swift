@@ -229,6 +229,11 @@ struct AccountControllerTests {
         #expect(events.contains { $0.event == "reset_verified" && $0.usage?.remainingPercent == 100 })
         #expect(await fixture.client.consumeCalls == 1)
         #expect(fixture.model.usageStates.values.first?.displayedUsage?.resetCreditsRemaining == 0)
+        // Reopening the store must reflect the verified post-reset usage rather than the pre-reset poll snapshot.
+        let reopened = AccountStore(baseURL: fixture.root.appendingPathComponent("store"), activeHomeURL: fixture.active)
+        let persisted = try #require(try await reopened.loadUsageCache().entries.first?.usage)
+        #expect(persisted.remainingPercent == 100)
+        #expect(persisted.resetCreditsRemaining == 0)
         await fixture.model.setAutoResetEnabled(false)
         let count = try await fixture.store.loadResetExpiryLog().count
         fixture.model.refreshWeeklyUsage()
@@ -236,6 +241,79 @@ struct AccountControllerTests {
         #expect(try await fixture.store.loadResetExpiryLog().count == count)
         #expect(try await !fixture.store.loadSettings().autoResetEnabled)
         #expect(fixture.model.visibleError == nil)
+    }
+
+    @Test func weeklyOnlyFallbackTracksEffectiveWindowAndMigratingLowUsageAlerts() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.model.start()
+        await fixture.model.setLanguage(.english)
+        try await fixture.model.setLowUsageThreshold(10)
+
+        var alerts: [String] = []
+        fixture.model.onLowUsage = { _, message in alerts.append(message) }
+
+        // Start with dual-window quota (5h=60%, 7d=12%) under the default 5-hour preference.
+        await fixture.client.setQuota(weekly: 12, fiveHour: 60)
+        fixture.model.refreshWeeklyUsage()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        #expect(fixture.model.activeRemainingPercent == 60)
+        #expect(fixture.model.activeUsageWindow == .fiveHour)
+        #expect(fixture.model.snapshot(includeStrings: false).activeUsageWindow == .fiveHour)
+        #expect(alerts.isEmpty)
+
+        // Transition to weekly-only quota (5h=nil, 7d=8%): effective window falls back to weekly
+        // and the real 12% -> 8% weekly threshold crossing must still alert.
+        await fixture.client.setQuota(weekly: 8, fiveHour: nil)
+        fixture.model.refreshWeeklyUsage()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        #expect(fixture.model.activeRemainingPercent == 8)
+        #expect(fixture.model.activeUsageWindow == .weekly)
+        #expect(fixture.model.snapshot(includeStrings: false).activeUsageWindow == .weekly)
+        #expect(alerts.count == 1)
+        #expect(alerts.first?.contains("8%") == true)
+        #expect(alerts.first?.contains("7d") == true)
+
+        // Staying below the threshold must not re-alert.
+        await fixture.client.setQuota(weekly: 6, fiveHour: nil)
+        fixture.model.refreshWeeklyUsage()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        #expect(alerts.count == 1)
+
+        // First appearance of a 5-hour window without prior 5-hour evidence must not spuriously alert.
+        await fixture.client.setQuota(weekly: 6, fiveHour: 5)
+        fixture.model.refreshWeeklyUsage()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        #expect(fixture.model.activeRemainingPercent == 5)
+        #expect(fixture.model.activeUsageWindow == .fiveHour)
+        #expect(alerts.count == 1)
+    }
+
+    @Test func expectedAccountIDIsForwardedAndMismatchBlocksUsageCachingAndReset() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(590))
+        await fixture.client.setQuota(weekly: 8, fiveHour: nil)
+        await fixture.model.start()
+        await fixture.model.setAutoResetEnabled(true)
+        await fixture.model.waitForWeeklyUsageRefresh()
+        #expect(await fixture.client.lastExpectedAccountID == "demo-account")
+
+        // Reset fixture state and simulate a quota response whose accountId does not match the profile.
+        let fixture2 = try ControllerFixture()
+        defer { fixture2.clean() }
+        try fixture2.writeActiveCredential()
+        await fixture2.client.setResetExpiry(Date().addingTimeInterval(590))
+        await fixture2.client.setUsageError(CodexClientError.identityUnavailable)
+        await fixture2.model.start()
+        await fixture2.model.setAutoResetEnabled(true)
+        await fixture2.model.waitForWeeklyUsageRefresh()
+        let id = try #require(fixture2.model.activeAccountID)
+        #expect(fixture2.model.usageStates[id]?.displayedUsage == nil)
+        #expect(try await fixture2.store.loadUsageCache().entries.isEmpty)
+        #expect(await fixture2.client.consumeCalls == 0)
     }
 
     @Test func experimentLogFailureIsVisible() async throws {
@@ -454,12 +532,15 @@ private struct ControllerFixture {
 private actor FixtureClient: AccountClient {
     private(set) var identityReads = 0
     private var usageFails = false
-    private var fiveHourRemaining = 18
+    private var usageError: (any Error)?
+    private var weeklyRemaining = 72
+    private var fiveHourRemaining: Int? = 18
     private var resetExpiry: Date?
     private var consumedHomes: Set<URL> = []
     private var resetFails = false
     private var confirmsConsumption = true
     private(set) var consumeCalls = 0
+    private(set) var lastExpectedAccountID: String?
     private var consumeWaiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
     func failReset() { resetFails = true }
     func doNotConfirmConsumption() { confirmsConsumption = false }
@@ -479,17 +560,27 @@ private actor FixtureClient: AccountClient {
         return .reset
     }
     func failUsage() { usageFails = true }
+    func setUsageError(_ error: (any Error)?) { usageError = error }
     func setFiveHourRemaining(_ percent: Int) { fiveHourRemaining = percent }
+    func setQuota(weekly: Int, fiveHour: Int?) {
+        weeklyRemaining = weekly
+        fiveHourRemaining = fiveHour
+    }
     func setResetExpiry(_ date: Date) { resetExpiry = date }
     func readIdentity(profileHome: URL) async throws -> AccountIdentity {
         identityReads += 1
         return AccountIdentity(accountID: "demo-account", email: "demo@example.test")
     }
     func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+        try await readWeeklyUsage(profileHome: profileHome, expectedAccountID: nil)
+    }
+    func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
+        lastExpectedAccountID = expectedAccountID
+        if let usageError { throw usageError }
         if usageFails { throw CodexClientError.connectionClosed }
         let resetConsumed = consumedHomes.contains(profileHome)
         return WeeklyUsage(
-            remainingPercent: resetConsumed ? 100 : 72,
+            remainingPercent: resetConsumed ? 100 : weeklyRemaining,
             resetsAt: Date(timeIntervalSince1970: 2_000_000_000),
             fiveHourRemainingPercent: fiveHourRemaining,
             resetCreditsRemaining: resetExpiry == nil ? nil : (resetConsumed ? 0 : 1),

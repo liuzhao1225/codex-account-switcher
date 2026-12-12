@@ -34,7 +34,7 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 
 1. Validate target profile existence and preflight active registry state.
 2. `closeDesktop`:
-   - macOS requests graceful termination of `com.openai.codex` (`/Applications/Codex.app`) and waits up to 30s.
+   - macOS requests graceful termination of `com.openai.codex` (`/Applications/Codex.app` or `/Applications/ChatGPT.app`) and waits up to 30s.
    - Windows terminates matched Codex Desktop process trees (`DesktopProcessTree`) while preserving independent CLI sessions.
    - If Codex Desktop is not installed, `closeDesktop` and `reopenDesktop` succeed as no-ops for CLI-only users.
 3. `saveCurrentCredential`: Verify the live `auth.json` matches the expected active profile and copy it back into `accounts/<active-id>/auth.json`.
@@ -54,7 +54,7 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 - Login-shell environment resolution (`PATH`, `CODEX_CLI_PATH`) runs asynchronously off Swift's cooperative thread pool with a 5-second timeout and is cached for 5 minutes.
 - Official `@openai/codex` npm wrappers (`bin/codex.js` and Windows `codex.cmd`) unwrap directly to their native vendor binary so process lifecycle management tracks the real `codex` process.
 - Per-profile quota sessions (`UsageSession`) coalesce rapid UI reads, write a minimal `switcher-quota-model-catalog.json` inside the profile home (`-c model_catalog_json=...`, including legacy `ModelInfo` fields for older Codex CLIs and falling back without `-c model_catalog_json=...` if a CLI rejects the catalog schema on startup) so `app-server` avoids fetching remote model catalogs on startup, and expire after 90 seconds of inactivity so child processes exit cleanly between 5-minute background polls.
-- Saved-profile RPCs (`readWeeklyUsage`, `readIdentity`, `refreshIdentity`, `consumeResetCredit`) strip inherited Codex/OpenAI credential and endpoint override environment variables via `CodexClient.profileEnvironment(_:)` so each child `app-server` authenticates strictly from its isolated `CODEX_HOME`.
+- Saved-profile RPCs (`readWeeklyUsage`, `readIdentity`, `refreshIdentity`, `consumeResetCredit`) strip inherited Codex/OpenAI credential and endpoint override environment variables via `CodexClient.profileEnvironment(_:)` so each child `app-server` authenticates strictly from its isolated `CODEX_HOME`. Identity parsing reads `workspaceRouting.chatgptAccountId` alongside legacy account ID fields and cross-checks local credential metadata; quota reads reject responses whose top-level `accountId` conflicts with the target workspace.
 
 ## 6. Live Subscription Refresh & Auto-Reset
 

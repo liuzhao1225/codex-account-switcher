@@ -54,6 +54,31 @@ struct ParsedCredentialTests {
         #expect(throws: LiveSubscriptionError.invalidCredential) {
             try badHeader.validatedSubscriptionLogin(expectedAccountID: "workspace-b", expectedEmail: "user@example.test")
         }
+
+        // Codex CLI 0.177.x tokens include oauth_provenance, login_owner_id, and newer plan_type values.
+        let jwt = try TestAuthFixture.jwtToken(claims: [
+            "email": "pro@example.test",
+            "https://api.openai.com/auth": [
+                "chatgpt_account_id": "ws-pro-max",
+                "chatgpt_plan_type": "promax",
+                "chatgpt_subscription_active_until": "2026-12-31T00:00:00Z",
+                "chatgpt_subscription_last_checked": "2026-12-12T00:00:00Z",
+            ],
+        ])
+        let modernAuth = try JSONSerialization.data(withJSONObject: [
+            "auth_mode": "chatgpt",
+            "tokens": [
+                "account_id": "ws-pro-max",
+                "access_token": "modern-access-token",
+                "id_token": jwt,
+                "oauth_provenance": "codex-cli",
+                "login_owner_id": "owner-123",
+            ],
+        ])
+        let parsedModern = try ParsedCredential.decode(modernAuth)
+        #expect(parsedModern.localIdentity == AccountIdentity(accountID: "ws-pro-max", email: "pro@example.test"))
+        #expect(parsedModern.planType == "promax")
+        #expect(parsedModern.subscriptionSnapshot(expectedAccountID: "ws-pro-max", expectedEmail: "pro@example.test") != nil)
     }
 
     @Test func externalLoginDuringSyncSuspensionIsPreserved() async throws {

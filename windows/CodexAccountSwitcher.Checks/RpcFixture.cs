@@ -91,11 +91,26 @@ internal static class RpcFixture
                 continue;
             }
             object result = method switch {
-                "account/read" => scenario == "identity-email-only"
-                    ? (object)new { account = new { email = "fallback@example.test" } }
-                    : new { account = new { accountId = "fixture", email = "fixture@example.test" } },
-                "account/rateLimits/read" => scenario == "usage-codex-bucket"
-                    ? (object)new {
+                "account/read" => scenario switch {
+                    "identity-email-only" => (object)new { account = new { email = "fallback@example.test" } },
+                    "identity-workspace-routing" => new {
+                        account = new { type = "chatgpt", email = "pro@example.test", planType = "pro", workspaceName = (string?)null },
+                        userId = "user-not-workspace",
+                        requiresOpenaiAuth = true,
+                        workspaceRouting = new {
+                            chatgptAccountId = "ws-routed",
+                            backendOrigin = "https://chatgpt.com",
+                            accountRoutingOverride = "NO_CONSTRAINT"
+                        }
+                    },
+                    "identity-routing-conflict" => new {
+                        account = new { accountId = "ws-legacy", email = "pro@example.test" },
+                        workspaceRouting = new { chatgptAccountId = "ws-different" }
+                    },
+                    _ => new { account = new { accountId = "fixture", email = "fixture@example.test" } }
+                },
+                "account/rateLimits/read" => scenario switch {
+                    "usage-codex-bucket" => (object)new {
                         rateLimitResetCredits = new {
                             credits = new object[] {
                                 new { id = "c1", status = "available", resetType = "codexRateLimits", expiresAt = 1_999_999_000 },
@@ -109,10 +124,57 @@ internal static class RpcFixture
                                 secondary = new { usedPercent = 40, windowDurationMins = 10080, resetsAt = 2_000_000_200 }
                             }
                         }
-                    }
-                    : new { rateLimitResetCredits = new { availableCount = 2 }, rateLimits = new {
+                    },
+                    "usage-weekly-only-0177" => new {
+                        ordinaryUsageAllowed = true,
+                        accountId = "ws-pro-0177",
+                        rateLimitUpsell = (object?)null,
+                        rateLimitResetCredits = new {
+                            availableCount = 2,
+                            credits = new object[] {
+                                new {
+                                    id = "c-0177",
+                                    resetType = "codexRateLimits",
+                                    status = "available",
+                                    grantedAt = 1_990_000_000,
+                                    expiresAt = 1_999_999_000,
+                                    title = "Full reset",
+                                    description = "Granted reset"
+                                }
+                            }
+                        },
+                        rateLimits = new {
+                            limitId = "codex",
+                            limitName = (string?)null,
+                            normalModelSlug = (string?)null,
+                            primary = new { usedPercent = 1, windowDurationMins = 10080, resetsAt = 2_000_000_300 },
+                            secondary = (object?)null,
+                            credits = new { hasCredits = true, unlimited = false, balance = "45910.76" },
+                            individualLimit = (object?)null,
+                            spendControlReached = false,
+                            planType = "pro",
+                            rateLimitReachedType = (string?)null
+                        },
+                        rateLimitsByLimitId = new {
+                            other = new { limitId = "other", primary = new { usedPercent = 95, windowDurationMins = 10080, resetsAt = 2_000_000_900 } },
+                            codex = new {
+                                limitId = "codex",
+                                limitName = (string?)null,
+                                normalModelSlug = (string?)null,
+                                primary = new { usedPercent = 1, windowDurationMins = 10080, resetsAt = 2_000_000_300 },
+                                secondary = (object?)null,
+                                credits = new { hasCredits = true, unlimited = false, balance = "45910.76" },
+                                individualLimit = (object?)null,
+                                spendControlReached = false,
+                                planType = "pro",
+                                rateLimitReachedType = (string?)null
+                            }
+                        }
+                    },
+                    _ => new { rateLimitResetCredits = new { availableCount = 2 }, rateLimits = new {
                         primary = new { usedPercent = 33, windowDurationMins = 300, resetsAt = 2_000_000_000 },
-                        secondary = new { usedPercent = 58, windowDurationMins = 10080, resetsAt = 2_000_000_000 } } },
+                        secondary = new { usedPercent = 58, windowDurationMins = 10080, resetsAt = 2_000_000_000 } } }
+                },
                 "account/rateLimitResetCredit/consume" => scenario switch {
                     "consume-nothing" => (object)new { outcome = "nothingToReset" },
                     "consume-no-credit" => new { outcome = "noCredit" },

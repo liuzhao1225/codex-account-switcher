@@ -130,9 +130,17 @@ open class AccountController {
     }
 
     public var activeRemainingPercent: Int? {
+        activeQuotaReading?.percent
+    }
+
+    public var activeUsageWindow: StatusBarUsageWindow? {
+        activeQuotaReading?.window
+    }
+
+    private var activeQuotaReading: (window: StatusBarUsageWindow, percent: Int)? {
         guard let activeAccountID else { return nil }
         guard let usage = usageStates[activeAccountID]?.displayedUsage else { return nil }
-        return quotaReading(for: usage).percent
+        return quotaReading(for: usage)
     }
 
     private func quotaReading(for usage: WeeklyUsage) -> (window: StatusBarUsageWindow, percent: Int) {
@@ -146,9 +154,12 @@ open class AccountController {
         guard !Task.isCancelled, account.id == activeAccountID,
               let threshold = settings.lowUsageThreshold,
               let previous, let current = usageStates[account.id]?.displayedUsage else { return }
-        let before = quotaReading(for: previous)
         let now = quotaReading(for: current)
-        guard before.window == now.window, before.percent > threshold, now.percent <= threshold else { return }
+        let previousPercent: Int? = switch now.window {
+        case .fiveHour: previous.fiveHourRemainingPercent
+        case .weekly: previous.remainingPercent
+        }
+        guard let previousPercent, previousPercent > threshold, now.percent <= threshold else { return }
 
         let window = text(now.window == .fiveHour ? "five_hour" : "weekly")
         onLowUsage?(
@@ -302,10 +313,14 @@ open class AccountController {
         await withTaskGroup(of: UsageRefreshResult.self) { group in
             for account in currentAccounts {
                 guard let home = homes[account.id] else { continue }
+                let expectedAccountID = account.accountID
                 group.addTask { [codex] in
                     do {
                         try Task.checkCancellation()
-                        return .success(account.id, try await codex.readWeeklyUsage(profileHome: home))
+                        return .success(
+                            account.id,
+                            try await codex.readWeeklyUsage(profileHome: home, expectedAccountID: expectedAccountID)
+                        )
                     } catch {
                         return .failure(account.id, error.localizedDescription)
                     }
@@ -318,12 +333,12 @@ open class AccountController {
                     guard let account = accounts.first(where: { $0.id == id }) else { continue }
                     let previous = usageStates[id]?.displayedUsage
                     usageStates[id] = .loaded(usage)
-                    cacheEntries.append(UsageCacheEntry(profileID: id, usage: usage, fetchedAt: Date()))
-                    await observeResetExpiry(profile: account, usage: usage, error: nil)
+                    let finalUsage = await observeResetExpiry(profile: account, usage: usage, error: nil) ?? usage
+                    cacheEntries.append(UsageCacheEntry(profileID: id, usage: finalUsage, fetchedAt: Date()))
                     notifyIfLowUsage(for: account, previous: previous)
                 case let .failure(id, message):
                     guard let account = accounts.first(where: { $0.id == id }) else { continue }
-                    await observeResetExpiry(profile: account, usage: nil, error: message)
+                    _ = await observeResetExpiry(profile: account, usage: nil, error: message)
                     if let cached = usageStates[id]?.displayedUsage {
                         usageStates[id] = .stale(cached, message)
                     } else {
@@ -771,20 +786,21 @@ open class AccountController {
         autoReset = AutoReset(history: history)
     }
 
-    private func observeResetExpiry(profile: AccountProfile, usage: WeeklyUsage?, error: String? = nil) async {
-        guard settings.autoResetEnabled else { return }
+    @discardableResult
+    private func observeResetExpiry(profile: AccountProfile, usage: WeeklyUsage?, error: String? = nil) async -> WeeklyUsage? {
+        guard settings.autoResetEnabled else { return usage }
         if autoReset == nil {
             autoReset = AutoReset(history: (try? await store.loadResetExpiryLog()) ?? [])
         }
-        guard var tracker = autoReset else { return }
+        guard var tracker = autoReset else { return usage }
         let events = tracker.observe(profile: profile, usage: usage, error: error, at: Date())
         autoReset = tracker
+        var latestUsage = usage
         do {
             try await store.appendResetExpiryLog(events)
-            var latestUsage = usage
             for checkpoint in events where checkpoint.decision == "attempt" {
                 guard settings.autoResetEnabled, autoReset?.generation == tracker.generation,
-                      !Task.isCancelled else { return }
+                      !Task.isCancelled else { return latestUsage }
                 guard let creditID = checkpoint.creditID, let expiry = checkpoint.expiresAt,
                       expiry > Date(),
                       latestUsage?.resetCredits?.contains(where: { $0.id == creditID && $0.status == "available" }) == true
@@ -803,7 +819,7 @@ open class AccountController {
                 let home = await store.profileHome(id: profile.id)
                 do {
                     try Task.checkCancellation()
-                    guard settings.autoResetEnabled, autoReset?.generation == tracker.generation else { return }
+                    guard settings.autoResetEnabled, autoReset?.generation == tracker.generation else { return latestUsage }
                     result.outcome = try await codex.consumeResetCredit(profileHome: home, creditID: creditID, idempotencyKey: key)
                 } catch {
                     result.timestamp = Date()
@@ -818,7 +834,10 @@ open class AccountController {
                 guard result.outcome != .nothingToReset else { continue }
                 var readback: WeeklyUsage?
                 do {
-                    let refreshed = try await codex.readWeeklyUsage(profileHome: home)
+                    let refreshed = try await codex.readWeeklyUsage(
+                        profileHome: home,
+                        expectedAccountID: profile.accountID
+                    )
                     readback = refreshed
                     if result.outcome == .reset {
                         guard let credits = refreshed.resetCredits,
@@ -826,11 +845,11 @@ open class AccountController {
                             throw AutoResetError(message: "\(profile.displayName) · \(creditID): reset returned success, but the usage read did not confirm credit consumption.")
                         }
                     }
-                    latestUsage = refreshed
-                    autoReset?.updateUsage(refreshed, profileID: profile.id)
                     try await store.appendResetExpiryLog([ResetExpiryEvent(timestamp: Date(), event: "reset_verified",
                         profileID: profile.id, account: profile.displayName, usage: refreshed,
                         creditID: creditID, expiresAt: expiry, idempotencyKey: key, outcome: result.outcome)])
+                    latestUsage = refreshed
+                    autoReset?.updateUsage(refreshed, profileID: profile.id)
                     usageStates[profile.id] = .loaded(refreshed)
                     try await store.cacheWeeklyUsage(refreshed, profileID: profile.id)
                 } catch {
@@ -839,11 +858,15 @@ open class AccountController {
                         profileID: profile.id, account: profile.displayName, usage: readback, error: message,
                         creditID: creditID, expiresAt: expiry, idempotencyKey: key, outcome: result.outcome)])
                     reportError(error)
+                    if error as? CodexClientError == .identityUnavailable {
+                        return latestUsage
+                    }
                 }
             }
         } catch {
             reportError(error)
         }
+        return latestUsage
     }
 
     private func completeRefreshCycle() {

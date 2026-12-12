@@ -169,6 +169,8 @@ internal static class Program
             Assert(client.Commands.Last() == "lowUsageThreshold:10", "Selecting a threshold must reach the shared host.");
             Assert(All<TextBlock>(window).Any(text => text.Text == client.State.Text("auto_reset_hint")),
                 "Settings must disclose real reset consumption and runtime requirements.");
+            Assert(All<TextBlock>(window).Any(text => text.Text == client.State.Text("status_bar_usage_window_hint")),
+                "Settings must disclose weekly fallback when five-hour quota is unavailable.");
             Assert(!All<TextBlock>(window).Any(text => text.Text is "保存" or "Save"), "Settings must not have a Save flow.");
             client.State = client.State with { Settings = client.State.Settings with { ShowsFiveHourUsage = true, AutoResetEnabled = true } };
             window.Navigate("settings"); Render(window, Path.Combine(output, "settings-auto-reset-enabled-zh.png"));
@@ -178,6 +180,42 @@ internal static class Program
             Assert(All<TextBlock>(window).Count(text => text.Text == "5 小时") == 2, "Five-hour view must be per account.");
             Assert(All<TextBlock>(window).Any(text => text.Text == "工作") && All<TextBlock>(window).Any(text => text.Text == "personal@example.test"),
                 "Home must render the saved note and identifiable email.");
+
+            // Mixed weekly-only + dual-window layout and visible stale usage warning parity.
+            const string staleMessage = "Quota refresh failed: temporary timeout";
+            var originalAccounts = client.State.Accounts;
+            var mixedAccounts = new[] {
+                originalAccounts[0] with {
+                    Usage = originalAccounts[0].Usage! with { FiveHourRemainingPercent = null, FiveHourResetsAt = null },
+                    UsageStatus = "stale",
+                    UsageError = staleMessage,
+                },
+                originalAccounts[1],
+            };
+            client.State = client.State with { Accounts = mixedAccounts };
+            window.Navigate("accounts");
+            window.UpdateLayout();
+            Assert(All<TextBlock>(window).Count(text => text.Text == "5 小时") == 1,
+                "Weekly-only accounts must omit the 5-hour row while dual-window accounts still render it.");
+            Assert(All<TextBlock>(window).Count(text => text.Text == "7 天") == 2,
+                "Both weekly-only and dual-window accounts must render the 7-day row.");
+            Assert(All<TextBlock>(window).Any(text => text.Text == "\uE7BA"
+                && System.Windows.Automation.AutomationProperties.GetName(text) == staleMessage
+                && Equals(text.ToolTip, staleMessage)),
+                "Expanded view must show a visible accessible warning when cached usage is stale.");
+            client.State = client.State with { Settings = client.State.Settings with { ShowsFiveHourUsage = false } };
+            window.Navigate("accounts");
+            window.UpdateLayout();
+            Assert(All<TextBlock>(window).Any(text => text.Text == "\uE7BA"
+                && System.Windows.Automation.AutomationProperties.GetName(text) == staleMessage
+                && Equals(text.ToolTip, staleMessage)),
+                "Compact view must show a visible accessible warning when cached usage is stale.");
+            client.State = client.State with {
+                Accounts = originalAccounts,
+                Settings = client.State.Settings with { ShowsFiveHourUsage = true },
+            };
+            window.Navigate("accounts");
+            window.UpdateLayout();
             var closed = false; window.Closed += (_, _) => closed = true;
             var beforeClose = client.Commands.Count;
             window.Close();
@@ -475,7 +513,9 @@ internal static class Program
                 ["low_usage_reminder"] = "低额度提醒", ["low_usage_off"] = "关闭",
                 ["settings_automation"] = "自动化", ["auto_reset"] = "到期前自动使用 reset",
                 ["auto_reset_hint"] = "到期前 10 分钟自动使用所有已保存账号的 reset；应用须运行且电脑保持唤醒。", ["open_reset_log"] = "打开日志文件夹",
-                ["show_menu_bar_percentage"] = "在菜单栏显示百分比", ["show_tray_percentage"] = "在系统托盘显示百分比", ["show_five_hour_usage"] = "显示 5 小时用量", ["language"] = "语言",
+                ["show_menu_bar_percentage"] = "在菜单栏显示百分比", ["show_tray_percentage"] = "在系统托盘显示百分比", ["status_bar_usage_window"] = "状态栏显示额度",
+                ["status_bar_usage_window_hint"] = "账号没有 5 小时额度时，状态栏百分比和低额度提醒使用 7 天额度。",
+                ["show_five_hour_usage"] = "显示 5 小时用量", ["language"] = "语言",
                 ["remove_body_windows"] = "此操作只会移除这台电脑上保存的本地账号档案。",
                 ["system_default"] = "跟随系统", ["english"] = "English", ["simplified_chinese"] = "简体中文", ["italian"] = "Italiano", ["five_hour"] = "5 小时", ["weekly"] = "7 天",
                 ["automatically_check_updates"] = "自动检查更新", ["update_check_hint"] = "每小时检查一次，有新版本时显示蓝点。",

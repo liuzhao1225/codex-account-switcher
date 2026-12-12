@@ -18,6 +18,7 @@ public struct AccountSnapshot: Encodable, Sendable {
     public let accounts: [Row]
     public let activeAccountID: UUID?
     public let activeRemainingPercent: Int?
+    public let activeUsageWindow: StatusBarUsageWindow?
     public let settings: AppSettings
     public let isMutating: Bool
     public let isAddingAccount: Bool
@@ -54,6 +55,7 @@ extension AccountController {
             },
             activeAccountID: activeAccountID,
             activeRemainingPercent: activeRemainingPercent,
+            activeUsageWindow: activeUsageWindow,
             settings: settings,
             isMutating: isMutating,
             isAddingAccount: isAddingAccount,

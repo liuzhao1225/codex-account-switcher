@@ -955,7 +955,7 @@ public struct CodexExecutableLocator: Sendable {
                 }
             }
         }
-        if let local = environment["LOCALAPPDATA"] {
+        if command == nil || command == "", let local = environment["LOCALAPPDATA"] {
             let bin = URL(fileURLWithPath: local).appendingPathComponent("OpenAI/Codex/bin")
             let versions = (try? FileManager.default.contentsOfDirectory(at: bin,
                 includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
@@ -1356,6 +1356,7 @@ public enum ResetCreditOutcome: String, Codable, Sendable {
 
 public protocol AccountClient: CodexIdentityReading {
     func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage
+    func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage
     func stopUsageSessions() async throws
     func stopUsageSession(profileHome: URL) async throws
     func forgetUsageSession(profileHome: URL) async throws
@@ -1365,6 +1366,9 @@ public protocol AccountClient: CodexIdentityReading {
 }
 
 extension AccountClient {
+    public func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
+        try await readWeeklyUsage(profileHome: profileHome)
+    }
     public func stopUsageSessions() async throws {}
     public func stopUsageSession(profileHome: URL) async throws { try await stopUsageSessions() }
     public func forgetUsageSession(profileHome: URL) async throws { try await stopUsageSession(profileHome: profileHome) }
@@ -1446,6 +1450,10 @@ public struct CodexClient: AccountClient {
     }
 
     public func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+        try await readWeeklyUsage(profileHome: profileHome, expectedAccountID: nil)
+    }
+
+    public func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         let worker = await usageSessions.worker(for: profileHome)
         let locator = locator
         let launchCache = launchCache
@@ -1462,6 +1470,7 @@ public struct CodexClient: AccountClient {
             timeout: requestTimeout,
             clientVersion: clientVersion
         )
+        try validateQuotaAccountID(result, profileHome: profileHome, expectedAccountID: expectedAccountID)
         let availableCount = result["rateLimitResetCredits"]?["availableCount"]?.intValue
         let credits: [BankedResetCredit]?
         switch result["rateLimitResetCredits"]?["credits"] {
@@ -1612,22 +1621,59 @@ public struct CodexClient: AccountClient {
         guard let account = value["account"]?.objectValue else {
             throw CodexClientError.identityUnavailable
         }
-        var accountID = account["accountId"]?.stringValue
-            ?? account["accountID"]?.stringValue
-            ?? account["chatgptAccountId"]?.stringValue
-            ?? account["id"]?.stringValue
-        let email = account["email"]?.stringValue
-        if accountID == nil, let credential = try CredentialIdentity.read(from: profileHome) {
+        let rpcAccountIDs = [
+            Self.nonemptyString(account["accountId"]?.stringValue),
+            Self.nonemptyString(account["accountID"]?.stringValue),
+            Self.nonemptyString(account["chatgptAccountId"]?.stringValue),
+            Self.nonemptyString(account["id"]?.stringValue),
+            Self.nonemptyString(value["workspaceRouting"]?["chatgptAccountId"]?.stringValue),
+        ].compactMap { $0 }
+        let uniqueRPCAccountIDs = Set(rpcAccountIDs)
+        guard uniqueRPCAccountIDs.count <= 1 else {
+            throw CodexClientError.identityUnavailable
+        }
+        var accountID = rpcAccountIDs.first
+        let email = Self.nonemptyString(account["email"]?.stringValue)
+        if let credential = try CredentialIdentity.read(from: profileHome) {
             if let email, let credentialEmail = credential.email,
-               email.caseInsensitiveCompare(credentialEmail) != .orderedSame {
+               !email.equalsIgnoringCase(credentialEmail) {
                 throw CodexClientError.identityUnavailable
             }
-            accountID = credential.accountID
+            if let rpcAccountID = accountID, let credentialAccountID = credential.accountID {
+                guard rpcAccountID == credentialAccountID else {
+                    throw CodexClientError.identityUnavailable
+                }
+            } else if accountID == nil {
+                accountID = credential.accountID
+            }
         }
         guard accountID != nil || email != nil else {
             throw CodexClientError.identityUnavailable
         }
         return AccountIdentity(accountID: accountID, email: email)
+    }
+
+    private func validateQuotaAccountID(_ value: JSONValue, profileHome: URL, expectedAccountID: String?) throws {
+        let expected = Self.nonemptyString(expectedAccountID)
+        let responseAccountID = Self.nonemptyString(value["accountId"]?.stringValue)
+        guard expected != nil || responseAccountID != nil else { return }
+        let local = try CredentialIdentity.read(from: profileHome)?.accountID
+        if let expected, let local, expected != local {
+            throw CodexClientError.identityUnavailable
+        }
+        guard let responseAccountID else { return }
+        if let expected, expected != responseAccountID {
+            throw CodexClientError.identityUnavailable
+        }
+        if let local, local != responseAccountID {
+            throw CodexClientError.identityUnavailable
+        }
+    }
+
+    private static func nonemptyString(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmedFast()
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private func parseWindows(_ value: JSONValue) -> [RateLimitWindow] {

@@ -232,13 +232,24 @@ public sealed class MainWindow : Window
             if (manage) {
                 details.Children.Add(name);
             } else {
-                var reset = Text(row.Usage != null && !State.Settings.ShowsFiveHourUsage ? Reset(row.Usage.ResetsAt) : "", 10.5, muted: true);
-                reset.Margin = new Thickness(7, 0, 0, 0); details.Children.Add(Pair(name, reset));
+                var staleError = row.UsageStatus == "stale" && !string.IsNullOrEmpty(row.UsageError) ? row.UsageError : null;
+                UIElement headerRight;
+                if (row.Usage != null && !State.Settings.ShowsFiveHourUsage) {
+                    var reset = Text(Reset(row.Usage.ResetsAt), 10.5, muted: true);
+                    reset.Margin = new Thickness(7, 0, 0, 0);
+                    headerRight = reset;
+                } else if (staleError != null) {
+                    headerRight = StaleUsageWarning(staleError);
+                } else {
+                    headerRight = Text("", 10.5, muted: true);
+                }
+                details.Children.Add(Pair(name, headerRight));
                 if (row.Usage is { } usage) {
                     if (State.Settings.ShowsFiveHourUsage && usage.FiveHourRemainingPercent is { } five && usage.FiveHourResetsAt is { } time)
                         details.Children.Add(UsageLine(T("five_hour"), five, Reset(time, false)));
                     details.Children.Add(UsageLine(T(State.Settings.ShowsFiveHourUsage ? "weekly" : "usage"), usage.RemainingPercent,
-                        State.Settings.ShowsFiveHourUsage ? Reset(usage.ResetsAt) : null));
+                        State.Settings.ShowsFiveHourUsage ? Reset(usage.ResetsAt) : null,
+                        staleWarning: !State.Settings.ShowsFiveHourUsage ? staleError : null));
                     details.ToolTip = row.UsageError;
                 } else { var missing = Text(row.UsageStatus == "idle" ? T("usage") + " —" : T("usage_unavailable"), 10.5, muted: true); missing.ToolTip = row.UsageError; details.Children.Add(missing); }
                 UIElement accountInfo = BuildSubscriptionLine(row);
@@ -374,12 +385,35 @@ public sealed class MainWindow : Window
         }
     }
 
+    private TextBlock StaleUsageWarning(string error)
+    {
+        var warning = new TextBlock
+        {
+            Text = "\uE7BA",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 10.5,
+            Foreground = B("Warning"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0),
+            ToolTip = error,
+        };
+        AutomationProperties.SetName(warning, error);
+        return warning;
+    }
+
     private string Reset(DateTimeOffset date, bool includeDate = true) => T("resets") + " " + date.ToLocalTime().ToString(includeDate ? "MMM d HH:mm" : "HH:mm", CultureInfo.CurrentCulture);
-    private Grid UsageLine(string title, int percent, string? reset)
+    private Grid UsageLine(string title, int percent, string? reset, string? staleWarning = null)
     {
         var grid = new Grid { Margin = new Thickness(0, 5, 0, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.Children.Add(Text(title, 10.5, muted: true));
+        if (staleWarning != null) {
+            var labelRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            labelRow.Children.Add(Text(title, 10.5, muted: true));
+            labelRow.Children.Add(StaleUsageWarning(staleWarning));
+            grid.Children.Add(labelRow);
+        } else {
+            grid.Children.Add(Text(title, 10.5, muted: true));
+        }
         var track = new Grid { Height = 4, Margin = new Thickness(7, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
         track.Children.Add(new Border { Background = B("Line"), CornerRadius = new CornerRadius(1) });
         var fill = new Border { Background = B("Accent"), CornerRadius = new CornerRadius(1), HorizontalAlignment = HorizontalAlignment.Left };
@@ -432,6 +466,10 @@ public sealed class MainWindow : Window
         var usageWindowRow = Pair(Text(T("status_bar_usage_window")), usageWindow);
         usageWindowRow.Height = 48; settings.Children.Add(usageWindowRow);
         Toggle(T("show_five_hour_usage"), State.Settings.ShowsFiveHourUsage, value => _ = Run("fiveHour", value: value));
+        var usageWindowHint = Text(T("status_bar_usage_window_hint"), 10.5, muted: true);
+        usageWindowHint.TextWrapping = TextWrapping.Wrap;
+        usageWindowHint.Margin = new Thickness(0, 0, 0, 6);
+        settings.Children.Add(usageWindowHint);
         var languages = new[] { "system", "english", "simplifiedChinese", "italian" };
         var language = TrackedComboBox(new[] { T("system_default"), T("english"), T("simplified_chinese"), T("italian") }, Array.IndexOf(languages, State.Settings.Language));
         language.SelectionChanged += (_, _) => { if (language.SelectedIndex >= 0) _ = Run("language", language: languages[language.SelectedIndex]); };
