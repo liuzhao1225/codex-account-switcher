@@ -53,7 +53,10 @@ private struct MenuBarStatusLabel: View {
         else {
             return "Codex Account Switcher" + updateStatus
         }
-        return "Codex Account Switcher, \(remainingPercent)%" + updateStatus
+        let windowSuffix = model.activeUsageWindow.map { window in
+            " (" + model.text(window == .fiveHour ? "five_hour" : "weekly") + ")"
+        } ?? ""
+        return "Codex Account Switcher, \(remainingPercent)%\(windowSuffix)" + updateStatus
     }
 }
 

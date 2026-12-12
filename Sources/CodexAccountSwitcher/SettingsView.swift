@@ -61,6 +61,9 @@ struct SettingsView: View {
                     set: { enabled in Task { await model.setShowsFiveHourUsage(enabled) } }
                 ))
             }
+            Text(model.text("status_bar_usage_window_hint"))
+                .foregroundStyle(.secondary)
+                .modifier(SettingsDetail())
             rowDivider
             settingRow("popover_account_rows") {
                 Picker(model.text("popover_account_rows"), selection: Binding(

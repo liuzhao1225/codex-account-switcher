@@ -73,7 +73,7 @@ private actor SubscriptionFixtureCodex: AccountClient {
 
     func login(profileHome: URL) async throws -> AccountIdentity { throw SubscriptionFixtureError.unavailable }
     func readIdentity(profileHome: URL) async throws -> AccountIdentity { throw SubscriptionFixtureError.unavailable }
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage { throw SubscriptionFixtureError.unavailable }
+    func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage { throw SubscriptionFixtureError.unavailable }
     func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome {
         throw SubscriptionFixtureError.unavailable
     }
@@ -120,20 +120,10 @@ struct LiveSubscriptionTests {
         return try JSONSerialization.data(withJSONObject: object)
     }
 
-    @Test func readsHistoricalJWTSnapshotsWithAccountIsolationAndActiveComparison() async throws {
+    @Test func storeSelectsNewerHistoricalJWTSnapshotBetweenActiveAndSaved() async throws {
         let iso = ISO8601DateFormatter()
         let saved = try makeCredential(accountID: "account-a", claimID: "account-a", email: "a@example.com",
                                        activeUntil: "2026-10-17T12:00:00Z", lastChecked: "2026-10-03T12:00:00Z")
-        let snapshot = SubscriptionSnapshotReader.read(credential: saved, expectedAccountID: "account-a", expectedEmail: "a@example.com")
-        #expect(snapshot?.activeUntil == iso.date(from: "2026-10-17T12:00:00Z"))
-        #expect(snapshot?.lastChecked == iso.date(from: "2026-10-03T12:00:00Z"))
-        #expect(SubscriptionSnapshotReader.read(credential: saved, expectedAccountID: "other", expectedEmail: "a@example.com") == nil)
-        #expect(SubscriptionSnapshotReader.read(credential: saved, expectedAccountID: "account-a", expectedEmail: "other@example.com") == nil)
-        #expect(SubscriptionSnapshotReader.read(credential: saved, expectedAccountID: nil, expectedEmail: "A@EXAMPLE.COM") == snapshot)
-        #expect(try SubscriptionSnapshotReader.read(credential: makeCredential(plan: "free"), expectedAccountID: fixtureID, expectedEmail: nil) == nil)
-        #expect(try SubscriptionSnapshotReader.read(credential: makeCredential(activeUntil: nil), expectedAccountID: fixtureID, expectedEmail: nil) == nil)
-        #expect(SubscriptionSnapshotReader.read(credential: Data("invalid".utf8), expectedAccountID: fixtureID, expectedEmail: nil) == nil)
-
         let root = FileManager.default.temporaryDirectory.appending(path: "sub-snapshot-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let activeHome = root.appending(path: "active")
@@ -146,7 +136,7 @@ struct LiveSubscriptionTests {
         let newer = try makeCredential(accountID: "account-a", claimID: "account-a", email: "a@example.com",
                                        activeUntil: "2026-10-24T12:00:00Z", lastChecked: "2026-10-04T12:00:00Z")
         try newer.write(to: activeHome.appending(path: "auth.json"))
-        #expect(await store.readSubscriptionSnapshot(profile: profile, isActive: false) == snapshot)
+        #expect(await store.readSubscriptionSnapshot(profile: profile, isActive: false)?.activeUntil == iso.date(from: "2026-10-17T12:00:00Z"))
         #expect(await store.readSubscriptionSnapshot(profile: profile, isActive: true)?.activeUntil == iso.date(from: "2026-10-24T12:00:00Z"))
     }
 
@@ -321,6 +311,10 @@ struct LiveSubscriptionTests {
         let cachedPresentation = SubscriptionPresentation(state: reloaded.subscriptionStates[active.id] ?? .idle, historical: nil)
         #expect(cachedPresentation.isWaitingForRefresh)
         #expect(cachedPresentation.needsUpdate(at: now))
+        await reloaded.setLanguage(.simplifiedChinese)
+        #expect(reloaded.subscriptionStates[active.id] == .cached(latest))
+        let cachedRow = try #require(reloaded.snapshot(includeStrings: false).accounts.first { $0.profile.id == active.id })
+        #expect(cachedRow.subscriptionView.isWaitingForRefresh && cachedRow.subscriptionView.requiresUpdateImmediately)
 
         await client.setFails(true)
         reloaded.refreshWeeklyUsage()

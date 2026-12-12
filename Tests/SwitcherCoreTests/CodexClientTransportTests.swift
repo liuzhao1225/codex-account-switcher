@@ -175,8 +175,7 @@ private let fixtureExecutable: String? = {
             }
 
             if ((strcmp(scenario, "hold-initialize") == 0 && strcmp(method, "initialize") == 0) ||
-                (strcmp(scenario, "hold-quota") == 0 && strcmp(method, "account/rateLimits/read") == 0) ||
-                (strcmp(scenario, "hold-identity") == 0 && strcmp(method, "account/read") == 0)) {
+                (strcmp(scenario, "hold-quota") == 0 && strcmp(method, "account/rateLimits/read") == 0)) {
                 while (access(release_path, F_OK) != 0) {
                     usleep(10000);
                 }
@@ -197,12 +196,18 @@ private let fixtureExecutable: String? = {
             if (strcmp(method, "account/read") == 0) {
                 if (strcmp(scenario, "identity-email-only") == 0) {
                     result = "{\"account\":{\"email\":\"fallback@example.test\"}}";
+                } else if (strcmp(scenario, "identity-workspace-routing") == 0) {
+                    result = "{\"account\":{\"type\":\"chatgpt\",\"email\":\"pro@example.test\",\"planType\":\"pro\",\"workspaceName\":null},\"userId\":\"user-not-workspace\",\"requiresOpenaiAuth\":true,\"workspaceRouting\":{\"chatgptAccountId\":\"ws-routed\",\"backendOrigin\":\"https://chatgpt.com\",\"accountRoutingOverride\":\"NO_CONSTRAINT\"}}";
+                } else if (strcmp(scenario, "identity-routing-conflict") == 0) {
+                    result = "{\"account\":{\"accountId\":\"ws-legacy\",\"email\":\"pro@example.test\"},\"workspaceRouting\":{\"chatgptAccountId\":\"ws-different\"}}";
                 } else {
                     result = "{\"account\":{\"accountId\":\"fixture\",\"email\":\"fixture@example.test\"}}";
                 }
             } else if (strcmp(method, "account/rateLimits/read") == 0) {
                 if (strcmp(scenario, "usage-codex-bucket") == 0) {
                     result = "{\"rateLimitResetCredits\":{\"credits\":[{\"id\":\"c1\",\"status\":\"available\",\"resetType\":\"codexRateLimits\",\"expiresAt\":1999999000},{\"id\":\"c2\",\"status\":\"available\",\"resetType\":\"codexRateLimits\",\"expiresAt\":null}]},\"rateLimitsByLimitId\":{\"other\":{\"primary\":{\"usedPercent\":99,\"windowDurationMins\":10080,\"resetsAt\":2000000000}},\"codex\":{\"primary\":{\"usedPercent\":25,\"windowDurationMins\":300,\"resetsAt\":2000000100},\"secondary\":{\"usedPercent\":40,\"windowDurationMins\":10080,\"resetsAt\":2000000200}}}}";
+                } else if (strcmp(scenario, "usage-weekly-only-0177") == 0) {
+                    result = "{\"ordinaryUsageAllowed\":true,\"accountId\":\"ws-pro-0177\",\"rateLimitUpsell\":null,\"rateLimitResetCredits\":{\"availableCount\":2,\"credits\":[{\"id\":\"c-0177\",\"resetType\":\"codexRateLimits\",\"status\":\"available\",\"grantedAt\":1990000000,\"expiresAt\":1999999000,\"title\":\"Full reset\",\"description\":\"Granted reset\"}]},\"rateLimits\":{\"limitId\":\"codex\",\"limitName\":null,\"normalModelSlug\":null,\"primary\":{\"usedPercent\":1,\"windowDurationMins\":10080,\"resetsAt\":2000000300},\"secondary\":null,\"credits\":{\"hasCredits\":true,\"unlimited\":false,\"balance\":\"45910.76\"},\"individualLimit\":null,\"spendControlReached\":false,\"planType\":\"pro\",\"rateLimitReachedType\":null},\"rateLimitsByLimitId\":{\"other\":{\"limitId\":\"other\",\"primary\":{\"usedPercent\":95,\"windowDurationMins\":10080,\"resetsAt\":2000000900}},\"codex\":{\"limitId\":\"codex\",\"limitName\":null,\"normalModelSlug\":null,\"primary\":{\"usedPercent\":1,\"windowDurationMins\":10080,\"resetsAt\":2000000300},\"secondary\":null,\"credits\":{\"hasCredits\":true,\"unlimited\":false,\"balance\":\"45910.76\"},\"individualLimit\":null,\"spendControlReached\":false,\"planType\":\"pro\",\"rateLimitReachedType\":null}}}";
                 } else {
                     result = "{\"rateLimitResetCredits\":{\"availableCount\":2},\"rateLimits\":{\"primary\":{\"usedPercent\":33,\"windowDurationMins\":300,\"resetsAt\":2000000000},\"secondary\":{\"usedPercent\":58,\"windowDurationMins\":10080,\"resetsAt\":2000000000}}}";
                 }
@@ -632,6 +637,67 @@ struct CodexClientTransportTests {
         #expect(ISO8601Timestamp.parse("2024-02-29T00:00:00+02:30") != nil)
         #expect(ISO8601Timestamp.parse("2026-12-01T10:00:00+0000") == ISO8601Timestamp.parse("2026-12-01T10:00:00Z"))
         #expect(ts.timeIntervalSince1970 > 1_700_000_000)
+    }
+
+    @Test func parsesCodex0177WeeklyOnlyQuotaWorkspaceRoutingAndRejectsAccountMismatches() async throws {
+        let client = makeClient()
+
+        let weeklyHome = try fixtureHome("usage-weekly-only-0177")
+        defer { try? FileManager.default.removeItem(at: weeklyHome) }
+        try TestAuthFixture.authJSON(accountID: "ws-pro-0177", email: "pro@example.test")
+            .write(to: weeklyHome.appendingPathComponent("auth.json"))
+        let weeklyUsage = try await client.readWeeklyUsage(profileHome: weeklyHome, expectedAccountID: "ws-pro-0177")
+        #expect(weeklyUsage.remainingPercent == 99)
+        #expect(weeklyUsage.resetsAt == Date(timeIntervalSince1970: 2_000_000_300))
+        #expect(weeklyUsage.fiveHourRemainingPercent == nil)
+        #expect(weeklyUsage.fiveHourResetsAt == nil)
+        #expect(weeklyUsage.resetCreditsRemaining == 2)
+        #expect(weeklyUsage.resetCredits?.count == 1)
+        #expect(weeklyUsage.resetCredits?.first?.id == "c-0177")
+        #expect(weeklyUsage.resetCredits?.first?.expiresAt == Date(timeIntervalSince1970: 1_999_999_000))
+
+        await #expect(throws: CodexClientError.identityUnavailable) {
+            try await client.readWeeklyUsage(profileHome: weeklyHome, expectedAccountID: "ws-different")
+        }
+
+        try TestAuthFixture.authJSON(accountID: "ws-local-other", email: "pro@example.test")
+            .write(to: weeklyHome.appendingPathComponent("auth.json"))
+        await #expect(throws: CodexClientError.identityUnavailable) {
+            try await client.readWeeklyUsage(profileHome: weeklyHome)
+        }
+        try await client.stopUsageSessions()
+
+        let routedHome = try fixtureHome("identity-workspace-routing")
+        defer { try? FileManager.default.removeItem(at: routedHome) }
+        let routedIdentity = try await client.readIdentity(profileHome: routedHome)
+        #expect(routedIdentity == AccountIdentity(accountID: "ws-routed", email: "pro@example.test"))
+
+        try TestAuthFixture.authJSON(accountID: "ws-routed", email: "pro@example.test")
+            .write(to: routedHome.appendingPathComponent("auth.json"))
+        #expect(try await client.readIdentity(profileHome: routedHome) == routedIdentity)
+
+        try TestAuthFixture.authJSON(accountID: "ws-conflict", email: "pro@example.test")
+            .write(to: routedHome.appendingPathComponent("auth.json"))
+        await #expect(throws: CodexClientError.identityUnavailable) {
+            try await client.readIdentity(profileHome: routedHome)
+        }
+
+        // Legacy quota response without top-level accountId still rejects expected-vs-local credential mismatch.
+        let legacyMismatchHome = try fixtureHome("normal")
+        defer { try? FileManager.default.removeItem(at: legacyMismatchHome) }
+        try TestAuthFixture.authJSON(accountID: "ws-local-b", email: "b@example.test")
+            .write(to: legacyMismatchHome.appendingPathComponent("auth.json"))
+        await #expect(throws: CodexClientError.identityUnavailable) {
+            try await client.readWeeklyUsage(profileHome: legacyMismatchHome, expectedAccountID: "ws-expected-a")
+        }
+        try await client.stopUsageSessions()
+
+        // Conflicting legacy accountId and workspaceRouting.chatgptAccountId inside one RPC response must fail.
+        let rpcConflictHome = try fixtureHome("identity-routing-conflict")
+        defer { try? FileManager.default.removeItem(at: rpcConflictHome) }
+        await #expect(throws: CodexClientError.identityUnavailable) {
+            try await client.readIdentity(profileHome: rpcConflictHome)
+        }
     }
 
     @Test func isSafeSignInURLAndDefaultOpenBrowserRejectUnsafeSignInURLs() async throws {

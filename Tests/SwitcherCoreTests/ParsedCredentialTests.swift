@@ -20,7 +20,17 @@ struct ParsedCredentialTests {
 
         #expect(parsed.localIdentity == AccountIdentity(accountID: "workspace-b", email: "user@example.test"))
         #expect(parsed.subscriptionSnapshot(expectedAccountID: "workspace-b", expectedEmail: "user@example.test") == nil)
-        #expect(parsed.subscriptionSnapshot(expectedAccountID: "personal-a", expectedEmail: "user@example.test") != nil)
+        #expect(parsed.subscriptionSnapshot(expectedAccountID: "personal-a", expectedEmail: "other@example.test") == nil)
+        let matched = try #require(parsed.subscriptionSnapshot(expectedAccountID: "personal-a", expectedEmail: "user@example.test"))
+        #expect(matched.activeUntil == ISO8601Timestamp.parse("2026-10-17T12:00:00Z"))
+        #expect(matched.lastChecked == ISO8601Timestamp.parse("2026-10-03T12:00:00Z"))
+        let missingUntil = try ParsedCredential.decode(try TestAuthFixture.authJSON(
+            claimAccountID: "personal-a",
+            email: "user@example.test",
+            planType: "plus",
+            subscriptionLastChecked: "2026-10-03T12:00:00Z"
+        ))
+        #expect(missingUntil.subscriptionSnapshot(expectedAccountID: "personal-a", expectedEmail: "user@example.test") == nil)
         let login = try parsed.validatedSubscriptionLogin(expectedAccountID: "workspace-b", expectedEmail: "USER@EXAMPLE.TEST")
         #expect(login.accountID == "workspace-b")
         #expect(login.accessToken == "valid-token")
@@ -54,6 +64,31 @@ struct ParsedCredentialTests {
         #expect(throws: LiveSubscriptionError.invalidCredential) {
             try badHeader.validatedSubscriptionLogin(expectedAccountID: "workspace-b", expectedEmail: "user@example.test")
         }
+
+        // Codex CLI 0.177.x tokens include oauth_provenance, login_owner_id, and newer plan_type values.
+        let jwt = try TestAuthFixture.jwtToken(claims: [
+            "email": "pro@example.test",
+            "https://api.openai.com/auth": [
+                "chatgpt_account_id": "ws-pro-max",
+                "chatgpt_plan_type": "promax",
+                "chatgpt_subscription_active_until": "2026-12-31T00:00:00Z",
+                "chatgpt_subscription_last_checked": "2026-12-12T00:00:00Z",
+            ],
+        ])
+        let modernAuth = try JSONSerialization.data(withJSONObject: [
+            "auth_mode": "chatgpt",
+            "tokens": [
+                "account_id": "ws-pro-max",
+                "access_token": "modern-access-token",
+                "id_token": jwt,
+                "oauth_provenance": "codex-cli",
+                "login_owner_id": "owner-123",
+            ],
+        ])
+        let parsedModern = try ParsedCredential.decode(modernAuth)
+        #expect(parsedModern.localIdentity == AccountIdentity(accountID: "ws-pro-max", email: "pro@example.test"))
+        #expect(parsedModern.planType == "promax")
+        #expect(parsedModern.subscriptionSnapshot(expectedAccountID: "ws-pro-max", expectedEmail: "pro@example.test") != nil)
     }
 
     @Test func externalLoginDuringSyncSuspensionIsPreserved() async throws {
@@ -125,7 +160,7 @@ struct ParsedCredentialTests {
         let model = AccountController(
             store: store,
             codex: codex,
-            switchService: SwitchService(desktop: RenewalGuardDesktop(), store: store, codex: codex),
+            switchService: SwitchService(desktop: NoopDesktop(), store: store, codex: codex),
             subscriptionClient: subClient
         )
 
@@ -171,13 +206,8 @@ private actor RenewalGuardCodex: AccountClient {
         renewalCount += 1
         return identityToReturn
     }
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+    func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         WeeklyUsage(remainingPercent: 80, resetsAt: Date().addingTimeInterval(3600))
     }
     func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome { .reset }
-}
-
-private struct RenewalGuardDesktop: DesktopControlling {
-    func closeDesktop() async throws {}
-    func reopenDesktop() async throws {}
 }

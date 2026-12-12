@@ -123,18 +123,18 @@ struct CredentialSyncTests {
         try await fixture.store.seedActiveProfile(profile)
         let saved = await fixture.store.profileHome(id: profile.id).appending(path: "auth.json")
         try fixture.writeLive("personal", token: "fresh")
-        #expect(try await fixture.store.syncActiveCredential().activeAccountID == profile.id)
+        #expect(try await fixture.store.syncActiveCredential { _ in }.activeAccountID == profile.id)
         let fresh = try Data(contentsOf: saved)
         #expect(try fresh == Data(contentsOf: fixture.auth))
 
         // Same email, different workspace must leave the personal credential untouched.
         try fixture.writeLive("workspace", token: "other")
-        let registry = try await fixture.store.syncActiveCredential()
+        let registry = try await fixture.store.syncActiveCredential { _ in }
         let workspace = try #require(registry.accounts.first(where: { $0.accountID == "workspace" }))
         #expect(try Data(contentsOf: saved) == fresh)
         #expect(registry.activeAccountID == workspace.id)
         #expect(registry.accounts.count == 2)
-        #expect(try await fixture.store.syncActiveCredential().accounts.count == 2)
+        #expect(try await fixture.store.syncActiveCredential { _ in }.accounts.count == 2)
         let workspaceAuth = await fixture.store.profileHome(id: workspace.id).appending(path: "auth.json")
         #expect(try Data(contentsOf: workspaceAuth) == Data(contentsOf: fixture.auth))
     }
@@ -148,7 +148,7 @@ struct CredentialSyncTests {
         try fixture.writeLive("workspace", token: "fresh")
         let reopened = AccountStore(baseURL: fixture.base, activeHomeURL: fixture.active)
         #expect(try await reopened.loadRegistry().accounts.first?.accountID == "personal")
-        let updated = try await reopened.syncActiveCredential()
+        let updated = try await reopened.syncActiveCredential { _ in }
         #expect(updated.activeAccountID != legacy.id)
         let restarted = AccountStore(baseURL: fixture.base, activeHomeURL: fixture.active)
         #expect(try await restarted.loadRegistry().accounts.first?.accountID == "personal")
@@ -426,7 +426,7 @@ private actor CredentialClient: AccountClient {
     func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome {
         throw CodexClientError.remoteError(code: nil, message: "Unexpected reset consumption in this fixture.")
     }
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+    func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         usageCalls += 1
         let bytes = try String(contentsOf: profileHome.appending(path: "auth.json"), encoding: .utf8)
         if bytes.contains("revoked") { throw CodexClientError.identityUnavailable }

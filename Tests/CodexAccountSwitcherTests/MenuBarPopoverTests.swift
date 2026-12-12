@@ -68,6 +68,38 @@ struct MenuBarPopoverTests {
         #expect(try await reopened.loadSettings().popoverAccountRows == .five)
     }
 
+    @Test func mixedWeeklyOnlyAndDualWindowRowsSizeStablyWhenExpanded() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "popover-mixed-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "home"))
+        let entries: [(String, Int?)] = [("pro@example.test", nil), ("plus@example.test", 82)]
+        for (index, entry) in entries.enumerated() {
+            let profile = AccountProfile(id: UUID(), displayName: "Account \(index)",
+                                         email: entry.0, accountID: "account-\(index)", createdAt: Date())
+            let home = try await store.createProfileDirectory(id: profile.id)
+            try Data("fixture".utf8).write(to: home.appending(path: "auth.json"))
+            try await store.addProfile(profile)
+            try await store.cacheWeeklyUsage(
+                WeeklyUsage(
+                    remainingPercent: 95 - index * 20,
+                    resetsAt: Date().addingTimeInterval(86_400),
+                    fiveHourRemainingPercent: entry.1,
+                    fiveHourResetsAt: entry.1 == nil ? nil : Date().addingTimeInterval(3_600)
+                ),
+                profileID: profile.id
+            )
+        }
+        let model = AppModel(store: store, codex: LayoutClient(), switchService: LayoutSwitch())
+        await model.start()
+        let compactSize = NSHostingController(rootView: MenuBarPopover(model: model, updater: AppUpdater()))
+            .sizeThatFits(in: NSSize(width: 400, height: 0))
+        await model.setShowsFiveHourUsage(true)
+        let expandedSize = NSHostingController(rootView: MenuBarPopover(model: model, updater: AppUpdater()))
+            .sizeThatFits(in: NSSize(width: 400, height: 0))
+        #expect(compactSize.width == 400 && expandedSize.width == 400)
+        #expect(expandedSize.height > compactSize.height)
+    }
+
     private func makeModel(root: URL, accountCount: Int) async throws -> AppModel {
         let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "home"))
         for index in 0..<accountCount {
@@ -98,7 +130,7 @@ private struct LayoutClient: AccountClient {
     func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome {
         throw CodexClientError.remoteError(code: nil, message: "Unexpected reset consumption in this fixture.")
     }
-    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+    func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         throw CodexClientError.loginFailed("Layout test must not request usage")
     }
     func login(profileHome: URL) async throws -> AccountIdentity {

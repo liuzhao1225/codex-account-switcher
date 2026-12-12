@@ -243,13 +243,15 @@ struct AccountStoreTests {
             withIntermediateDirectories: true
         )
         let settingsURL = fixture.support.appending(path: "settings.json")
-        try Data(#"{"language":"english"}"#.utf8).write(to: settingsURL)
+        try Data(#"{"language":"english","resetExpiryExperimentEnabled":true}"#.utf8).write(to: settingsURL)
 
         let legacySettings = try await fixture.store.loadSettings()
         #expect(legacySettings.language == .english)
         #expect(legacySettings.showsMenuBarPercentage)
         #expect(!legacySettings.showsFiveHourUsage)
+        #expect(!legacySettings.autoResetEnabled)
         #expect(!AppSettings.default.showsFiveHourUsage)
+        #expect(!AppSettings.default.autoResetEnabled)
         #expect(legacySettings.statusBarUsageWindow == .fiveHour)
         #expect(legacySettings.popoverAccountRows == .three)
         #expect(legacySettings.lowUsageThreshold == nil)
