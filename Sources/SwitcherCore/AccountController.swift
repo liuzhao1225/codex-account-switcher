@@ -55,6 +55,12 @@ open class AccountController {
         willSet { if newValue != activeIdentityConfirmed { prepareForMutation() } }
         didSet { if activeIdentityConfirmed != oldValue { finishMutation() } }
     }
+    /// Saved accounts whose login belongs to a different workspace than their label.
+    /// They are not polled, renewed or activated until they are signed in again.
+    public private(set) var workspaceSwitchedAccountIDs: Set<UUID> = [] {
+        willSet { if newValue != workspaceSwitchedAccountIDs { prepareForMutation() } }
+        didSet { if workspaceSwitchedAccountIDs != oldValue { finishMutation() } }
+    }
 
     private let store: AccountStore
     private let codex: any AccountClient
@@ -306,10 +312,22 @@ open class AccountController {
         }
         let currentAccounts = accounts
         let homes = await store.profileHomes(for: currentAccounts.map(\.id))
+        // Polling a workspace-switched login would report another workspace's usage and
+        // could rotate the refresh token it shares with a different saved account.
+        let switchedIDs = await store.workspaceSwitchedProfileIDs(for: currentAccounts)
+        if switchedIDs != workspaceSwitchedAccountIDs { workspaceSwitchedAccountIDs = switchedIDs }
+        if !switchedIDs.isEmpty {
+            let message = AccountStoreError.workspaceSwitchedProfile.localizedDescription
+            var updated = usageStates
+            for id in switchedIDs { updated[id] = .unavailable(message) }
+            usageStates = updated
+            do { try await store.removeCachedUsage(for: switchedIDs) }
+            catch { reportError(error) }
+        }
         var cacheEntries: [UsageCacheEntry] = []
         cacheEntries.reserveCapacity(currentAccounts.count)
         await withTaskGroup(of: UsageRefreshResult.self) { group in
-            for account in currentAccounts {
+            for account in currentAccounts where !switchedIDs.contains(account.id) {
                 guard let home = homes[account.id] else { continue }
                 let expectedAccountID = account.accountID
                 group.addTask { [codex] in
@@ -365,7 +383,8 @@ open class AccountController {
     }
 
     private func refreshLiveSubscriptions(using client: any SubscriptionClient) async {
-        let currentAccounts = accounts
+        // Renewing a workspace-switched login would force a refresh of a shared token.
+        let currentAccounts = accounts.filter { !workspaceSwitchedAccountIDs.contains($0.id) }
         guard !currentAccounts.isEmpty, !Task.isCancelled else { return }
         let useParsed = client is LiveSubscriptionClient
         let (prepared, snapshots) = await store.prepareSubscriptionCredentials(
@@ -655,6 +674,9 @@ open class AccountController {
             guard await store.activeCredentialExists() else { throw AccountStoreError.activeCredentialMissing }
             try await syncActiveIdentity()
             await refreshSubscriptionSnapshots()
+            if activeAccountID == nil, await store.activeLoginIsWorkspaceSwitched() {
+                throw AccountStoreError.workspaceSwitchedLogin
+            }
             visibleError = nil
         } catch { reportError(error) }
     }
@@ -928,6 +950,7 @@ open class AccountController {
         usageStates = usageStates.filter { validIDs.contains($0.key) }
         subscriptionStates = subscriptionStates.filter { validIDs.contains($0.key) }
         subscriptionSnapshots = subscriptionSnapshots.filter { validIDs.contains($0.key) }
+        workspaceSwitchedAccountIDs = workspaceSwitchedAccountIDs.intersection(validIDs)
     }
 
     private func apply(_ cache: UsageCache) {

@@ -16,6 +16,8 @@ public protocol AccountStoring: Sendable {
     func activateTargetCredential(id: UUID) async throws
     func restoreActiveCredential(id: UUID) async throws
     func commitActiveAccountID(_ id: UUID) async throws
+    func profileLoginIsWorkspaceSwitched(id: UUID) async -> Bool
+    func activeLoginIsWorkspaceSwitched() async -> Bool
 }
 
 public actor AccountStore: AccountStoring {
@@ -223,6 +225,14 @@ public actor AccountStore: AccountStoring {
             }
         }
         if cache != original { try saveUsageCache(cache) }
+    }
+
+    public func removeCachedUsage(for profileIDs: Set<UUID>) throws {
+        guard !profileIDs.isEmpty else { return }
+        var cache = try loadUsageCache()
+        let count = cache.entries.count
+        cache.entries.removeAll(where: { profileIDs.contains($0.profileID) })
+        if cache.entries.count != count { try saveUsageCache(cache) }
     }
 
     private struct SubscriptionCacheEntry: Codable, Equatable {
@@ -511,12 +521,23 @@ public actor AccountStore: AccountStoring {
         profileAuthCache.removeValue(forKey: id)
     }
 
-    private func registerActiveIdentity(_ identity: AccountIdentity, credential bytes: Data) throws {
+    private func registerActiveIdentity(
+        _ identity: AccountIdentity,
+        credential bytes: Data,
+        parsed: ParsedCredential
+    ) throws {
         let current = try loadRegistry()
         if let profile = current.accounts.first(where: { identity.matches($0) }) {
             let destination = profileHome(id: profile.id).appending(path: "auth.json")
+            guard mayReplaceSavedLogin(at: destination, with: parsed) else {
+                try detachActiveAccount(from: current)
+                return
+            }
             if try readChecked(destination) != bytes { try secureAtomicWrite(bytes, to: destination) }
             if current.activeAccountID != profile.id { try commitActiveAccountID(profile.id) }
+        } else if parsed.isWorkspaceSwitchedCopy {
+            // Importing it would create a second account sharing this sign-in's refresh token.
+            try detachActiveAccount(from: current)
         } else {
             let candidate = AccountProfile(id: UUID(), displayName: identity.suggestedDisplayName,
                 email: identity.email, accountID: identity.accountID, createdAt: Date(), lastUsedAt: Date())
@@ -524,13 +545,54 @@ public actor AccountStore: AccountStoring {
         }
     }
 
-    private func readActiveCredential() throws -> (bytes: Data, identity: AccountIdentity)? {
+    /// Codex is on a login that no saved account may own. Leave every saved login untouched.
+    private func detachActiveAccount(from current: AccountRegistry) throws {
+        guard current.activeAccountID != nil else { return }
+        var updated = current
+        updated.activeAccountID = nil
+        try saveRegistry(updated)
+    }
+
+    /// A workspace-switched login may refresh only a saved copy of the same switched login.
+    /// It must never replace a separate sign-in that carries the same workspace label.
+    private func mayReplaceSavedLogin(at destination: URL, with incoming: ParsedCredential) -> Bool {
+        guard incoming.isWorkspaceSwitchedCopy else { return true }
+        guard let bytes = try? readChecked(destination, maxBytes: ParsedCredential.maximumCredentialBytes),
+              let saved = try? ParsedCredential.decode(bytes) else { return false }
+        return saved.isWorkspaceSwitchedCopy && saved.tokenAccountID == incoming.tokenAccountID
+    }
+
+    private func loginIsWorkspaceSwitched(at path: URL) -> Bool {
+        guard let bytes = try? readChecked(path, maxBytes: ParsedCredential.maximumCredentialBytes),
+              let parsed = try? ParsedCredential.decode(bytes) else { return false }
+        return parsed.isWorkspaceSwitchedCopy
+    }
+
+    /// Saved accounts whose login belongs to a different workspace than their label.
+    public func workspaceSwitchedProfileIDs(for profiles: [AccountProfile]) -> Set<UUID> {
+        var result = Set<UUID>()
+        for profile in profiles where loginIsWorkspaceSwitched(at: profileAuthURL(id: profile.id)) {
+            result.insert(profile.id)
+        }
+        return result
+    }
+
+    public func profileLoginIsWorkspaceSwitched(id: UUID) -> Bool {
+        loginIsWorkspaceSwitched(at: profileAuthURL(id: id))
+    }
+
+    public func activeLoginIsWorkspaceSwitched() -> Bool {
+        loginIsWorkspaceSwitched(at: activeAuthURL)
+    }
+
+    private func readActiveCredential() throws -> (bytes: Data, identity: AccountIdentity, parsed: ParsedCredential)? {
         guard activeCredentialExists() else { return nil }
         let bytes = try readChecked(activeAuthURL, maxBytes: ParsedCredential.maximumCredentialBytes)
-        guard let identity = try ParsedCredential.decode(bytes).localIdentity else {
+        let parsed = try ParsedCredential.decode(bytes)
+        guard let identity = parsed.localIdentity else {
             throw CodexClientError.identityUnavailable
         }
-        return (bytes, identity)
+        return (bytes, identity, parsed)
     }
 
     private func clearActiveAccountIfMissing() throws -> AccountRegistry {
@@ -547,12 +609,13 @@ public actor AccountStore: AccountStoring {
     public func syncActiveCredential(beforeUpdatingProfile: @Sendable (URL) async throws -> Void) async throws -> AccountRegistry {
         while true {
             let current = try loadRegistry()
-            guard let (bytes, identity) = try readActiveCredential() else {
+            guard let (bytes, identity, parsed) = try readActiveCredential() else {
                 return try clearActiveAccountIfMissing()
             }
             if let profile = current.accounts.first(where: { identity.matches($0) }) {
                 let home = profileHome(id: profile.id)
-                if try readChecked(home.appending(path: "auth.json")) != bytes {
+                let destination = home.appending(path: "auth.json")
+                if try readChecked(destination) != bytes, mayReplaceSavedLogin(at: destination, with: parsed) {
                     try await beforeUpdatingProfile(home)
                     try Task.checkCancellation()
                     guard activeCredentialExists(),
@@ -561,7 +624,7 @@ public actor AccountStore: AccountStoring {
                     guard latest.accounts.first(where: { identity.matches($0) })?.id == profile.id else { continue }
                 }
             }
-            try registerActiveIdentity(identity, credential: bytes)
+            try registerActiveIdentity(identity, credential: bytes, parsed: parsed)
             return try loadRegistry()
         }
     }
@@ -648,6 +711,10 @@ public actor AccountStore: AccountStoring {
         }
         let destination = profileHome(id: activeID).appending(path: "auth.json")
         let bytes = try readChecked(source)
+        if let parsed = try? ParsedCredential.decode(bytes),
+           !mayReplaceSavedLogin(at: destination, with: parsed) {
+            throw AccountStoreError.workspaceSwitchedLogin
+        }
         #if !os(Windows)
         // Atomic replacement also repairs links and overly broad permissions.
         var info = stat()

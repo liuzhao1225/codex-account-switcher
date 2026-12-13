@@ -251,6 +251,12 @@ public sealed class MainWindow : Window
                         State.Settings.ShowsFiveHourUsage ? Reset(usage.ResetsAt) : null,
                         staleWarning: !State.Settings.ShowsFiveHourUsage ? staleError : null));
                     details.ToolTip = row.UsageError;
+                } else if (row.NeedsSignIn) {
+                    var signIn = Text(T("workspace_sign_in_again"), 10.5);
+                    signIn.Foreground = B("Warning");
+                    signIn.ToolTip = row.UsageError;
+                    AutomationProperties.SetHelpText(signIn, row.UsageError ?? "");
+                    details.Children.Add(signIn);
                 } else { var missing = Text(row.UsageStatus == "idle" ? T("usage") + " —" : T("usage_unavailable"), 10.5, muted: true); missing.ToolTip = row.UsageError; details.Children.Add(missing); }
                 UIElement accountInfo = BuildSubscriptionLine(row);
                 if (row.Usage is { } infoUsage) {

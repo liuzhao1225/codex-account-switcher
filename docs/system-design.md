@@ -32,7 +32,7 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 
 ## 4. Switching Sequence (`SwitchService`)
 
-1. Validate target profile existence and preflight active registry state.
+1. Validate target profile existence and preflight active registry state. A target whose saved login is a workspace-switched copy (see below) is refused before Desktop closes.
 2. `closeDesktop`:
    - macOS requests graceful termination of `com.openai.codex` (`/Applications/Codex.app` or `/Applications/ChatGPT.app`) and waits up to 30s.
    - Windows terminates matched Codex Desktop process trees (`DesktopProcessTree`) while preserving independent CLI sessions.
@@ -42,6 +42,16 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 5. `verifyTargetIdentity`: Confirm the newly installed credential decodes to the target profile identity; otherwise restore the previous credential.
 6. `commitActiveAccountID`: Persist the new `activeAccountID` and `lastUsedAt` in `accounts.json` (restoring the previous credential if saving fails).
 7. `reopenDesktop`: Reopen Codex Desktop when installed; surface a dedicated non-fatal warning if reopen fails after activation.
+
+### Workspace-switched logins
+
+Codex Desktop can switch workspace inside one sign-in by relabelling `tokens.account_id` (and minting an access token for the new workspace) without a new login. The result shares its refresh token with the original sign-in, and every token refresh returns the sign-in's own workspace (the ID token's `chatgpt_account_id`). If such a login is saved as its own profile, two profiles hold one sign-in and overwrite each other.
+
+`ParsedCredential.isWorkspaceSwitchedCopy` flags a login whose `tokens.account_id` differs from the ID token's `chatgpt_account_id`, or from the access token's own `chatgpt_account_id` when it is a readable JWT. The core then:
+
+- never imports such a login as a new profile, and never writes it over a saved login unless that saved login is a switched copy of the same sign-in; Codex is left on an unmanaged login (`activeAccountID = nil`) with an explanatory error on switch or Register Current Account;
+- refuses `saveCurrentCredential` if it would overwrite a separate sign-in;
+- excludes flagged profiles from quota polling and subscription renewal, clears their cached usage, and marks their rows `needsSignIn` so the user removes and re-adds them with Add Account.
 
 ## 5. Isolated `codex app-server` Transport (`CodexClient`)
 

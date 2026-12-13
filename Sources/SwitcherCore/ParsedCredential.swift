@@ -179,6 +179,8 @@ struct ParsedCredential: Sendable {
     let hasTokens: Bool
     let selectedAccountID: String?
     let tokenAccountID: String?
+    /// Workspace named by the access token's own claims, when it is a readable JWT.
+    let accessAccountID: String?
     let email: String?
     let rawEmail: String?
     let rawAccessToken: String?
@@ -189,6 +191,19 @@ struct ParsedCredential: Sendable {
     var localIdentity: AccountIdentity? {
         guard hasTokens, let accountID = selectedAccountID ?? tokenAccountID else { return nil }
         return AccountIdentity(accountID: accountID, email: email)
+    }
+
+    /// True when the login is labelled with one workspace (`tokens.account_id`) but was
+    /// signed in to another (the ID token's `chatgpt_account_id`), or its access token
+    /// already belongs to another. Codex Desktop's in-app workspace switch produces this:
+    /// it relabels the login without a new sign-in, so the copy shares its refresh token
+    /// with the original login and every token refresh returns the original workspace.
+    /// Saving such a copy as its own account makes two accounts overwrite each other.
+    var isWorkspaceSwitchedCopy: Bool {
+        guard hasTokens, let selected = selectedAccountID else { return false }
+        if let home = tokenAccountID, home != selected { return true }
+        if let access = accessAccountID, access != selected { return true }
+        return false
     }
 
     static func decode(_ data: Data) throws -> ParsedCredential {
@@ -244,11 +259,14 @@ struct ParsedCredential: Sendable {
             activeUntilText = claims.activeUntil
             lastCheckedText = claims.lastChecked
         }
+        // Access tokens may be opaque; only a readable JWT contributes a workspace claim.
+        let accessAccountID = hasTokens ? accessToken.flatMap { try? decodeClaims($0).accountID } : nil
 
         return ParsedCredential(
             hasTokens: hasTokens,
             selectedAccountID: nonempty(accountID),
             tokenAccountID: nonempty(tokenAccountID),
+            accessAccountID: nonempty(accessAccountID),
             email: nonempty(rawEmail),
             rawEmail: rawEmail,
             rawAccessToken: accessToken,

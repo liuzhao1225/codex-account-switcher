@@ -357,6 +357,8 @@ public enum AccountStoreError: LocalizedError, Equatable, Sendable {
     case cannotRemoveActiveAccount
     case accountOperationInProgress
     case invalidUsageThreshold
+    case workspaceSwitchedProfile
+    case workspaceSwitchedLogin
 
     public var errorDescription: String? {
         switch self {
@@ -378,6 +380,10 @@ public enum AccountStoreError: LocalizedError, Equatable, Sendable {
             "Wait for the current account operation to finish."
         case .invalidUsageThreshold:
             "The low usage reminder requires a threshold from 1% to 99%."
+        case .workspaceSwitchedProfile:
+            "This account's saved login belongs to a different workspace. It was copied from a Codex workspace switch, so it shares one sign-in with another saved account and the two overwrite each other. Remove this account, then use Add Account and choose this workspace when signing in."
+        case .workspaceSwitchedLogin:
+            "Codex switched workspace inside another account's sign-in. Switcher will not save that as a separate account, because the two would share one login and overwrite each other. Switch Codex back to its original workspace, or use Add Account and choose this workspace when signing in."
         }
     }
 }
