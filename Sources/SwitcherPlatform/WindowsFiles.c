@@ -5,6 +5,7 @@
 #include <sddl.h>
 #include <aclapi.h>
 #include <objbase.h>
+#include <appmodel.h>
 #include <wchar.h>
 #include <stdlib.h>
 
@@ -276,9 +277,48 @@ uint32_t switcher_atomic_write(const char *utf8_path, const void *bytes, size_t 
     if (temporary) { if (error) DeleteFileW(temporary); free(temporary); }
     free(path); return error;
 }
+
+uint32_t switcher_package_roots(const char *utf8_family, char *buffer, size_t capacity) {
+    if (!buffer || !capacity) return ERROR_INVALID_PARAMETER;
+    buffer[0] = '\0';
+    wchar_t *family = wide_path(utf8_family);
+    if (!family) return GetLastError();
+    UINT32 count = 0, length = 0;
+    LONG error = GetPackagesByPackageFamily(family, &count, NULL, &length, NULL);
+    if (error == ERROR_SUCCESS || count == 0) { free(family); return ERROR_SUCCESS; }
+    if (error != ERROR_INSUFFICIENT_BUFFER) { free(family); return (uint32_t)error; }
+    PWSTR *names = calloc(count, sizeof(PWSTR));
+    wchar_t *characters = calloc(length, sizeof(wchar_t));
+    if (!names || !characters) error = ERROR_OUTOFMEMORY;
+    else error = GetPackagesByPackageFamily(family, &count, names, &length, characters);
+    size_t used = 0;
+    for (UINT32 index = 0; !error && index < count; index++) {
+        UINT32 size = 0;
+        LONG status = GetPackagePathByFullName(names[index], &size, NULL);
+        if (status != ERROR_INSUFFICIENT_BUFFER || !size) continue;
+        wchar_t *root = calloc(size, sizeof(wchar_t));
+        if (!root) { error = ERROR_OUTOFMEMORY; break; }
+        if (GetPackagePathByFullName(names[index], &size, root) == ERROR_SUCCESS) {
+            int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, root, -1, NULL, 0, NULL, NULL);
+            // One root per line; the terminating NUL of each becomes the separator.
+            if (bytes > 0 && used + (size_t)bytes < capacity &&
+                WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, root, -1, buffer + used, bytes, NULL, NULL)) {
+                used += (size_t)bytes;
+                buffer[used - 1] = '\n';
+                buffer[used] = '\0';
+            }
+        }
+        free(root);
+    }
+    free(names); free(characters); free(family);
+    return (uint32_t)error;
+}
 #else
 uint32_t switcher_restrict_path(const char *path, int directory) { (void)path; (void)directory; return 0; }
 uint32_t switcher_atomic_write(const char *path, const void *bytes, size_t count, int durable) { (void)path; (void)bytes; (void)count; (void)durable; return 0; }
 uint32_t switcher_check_path(const char *path) { (void)path; return 0; }
 uint32_t switcher_remove_directory(const char *path) { (void)path; return 0; }
+uint32_t switcher_package_roots(const char *family, char *buffer, size_t capacity) {
+    (void)family; if (buffer && capacity) buffer[0] = '\0'; return 0;
+}
 #endif
