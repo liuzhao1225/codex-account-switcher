@@ -16,8 +16,8 @@ public protocol AccountStoring: Sendable {
     func activateTargetCredential(id: UUID) async throws
     func restoreActiveCredential(id: UUID) async throws
     func commitActiveAccountID(_ id: UUID) async throws
-    func profileLoginIsWorkspaceSwitched(id: UUID) async -> Bool
-    func activeLoginIsWorkspaceSwitched() async -> Bool
+    func profileLoginHasRevertedWorkspace(id: UUID) async -> Bool
+    func activeLoginConflictsWithSavedSignIn() async -> Bool
 }
 
 public actor AccountStore: AccountStoring {
@@ -535,9 +535,6 @@ public actor AccountStore: AccountStoring {
             }
             if try readChecked(destination) != bytes { try secureAtomicWrite(bytes, to: destination) }
             if current.activeAccountID != profile.id { try commitActiveAccountID(profile.id) }
-        } else if parsed.isWorkspaceSwitchedCopy {
-            // Importing it would create a second account sharing this sign-in's refresh token.
-            try detachActiveAccount(from: current)
         } else {
             let candidate = AccountProfile(id: UUID(), displayName: identity.suggestedDisplayName,
                 email: identity.email, accountID: identity.accountID, createdAt: Date(), lastUsedAt: Date())
@@ -562,27 +559,31 @@ public actor AccountStore: AccountStoring {
         return saved.isWorkspaceSwitchedCopy && saved.tokenAccountID == incoming.tokenAccountID
     }
 
-    private func loginIsWorkspaceSwitched(at path: URL) -> Bool {
-        guard let bytes = try? readChecked(path, maxBytes: ParsedCredential.maximumCredentialBytes),
-              let parsed = try? ParsedCredential.decode(bytes) else { return false }
-        return parsed.isWorkspaceSwitchedCopy
+    private func parsedLogin(at path: URL) -> ParsedCredential? {
+        guard let bytes = try? readChecked(path, maxBytes: ParsedCredential.maximumCredentialBytes) else { return nil }
+        return try? ParsedCredential.decode(bytes)
     }
 
-    /// Saved accounts whose login belongs to a different workspace than their label.
-    public func workspaceSwitchedProfileIDs(for profiles: [AccountProfile]) -> Set<UUID> {
+    /// Saved accounts whose access token belongs to a different workspace than their label.
+    public func revertedWorkspaceProfileIDs(for profiles: [AccountProfile]) -> Set<UUID> {
         var result = Set<UUID>()
-        for profile in profiles where loginIsWorkspaceSwitched(at: profileAuthURL(id: profile.id)) {
+        for profile in profiles where parsedLogin(at: profileAuthURL(id: profile.id))?.hasRevertedWorkspace == true {
             result.insert(profile.id)
         }
         return result
     }
 
-    public func profileLoginIsWorkspaceSwitched(id: UUID) -> Bool {
-        loginIsWorkspaceSwitched(at: profileAuthURL(id: id))
+    public func profileLoginHasRevertedWorkspace(id: UUID) -> Bool {
+        parsedLogin(at: profileAuthURL(id: id))?.hasRevertedWorkspace == true
     }
 
-    public func activeLoginIsWorkspaceSwitched() -> Bool {
-        loginIsWorkspaceSwitched(at: activeAuthURL)
+    /// True when Codex is on a workspace-switched login whose workspace already belongs to a
+    /// separate saved sign-in, so the login must stay unmanaged instead of overwriting it.
+    public func activeLoginConflictsWithSavedSignIn() -> Bool {
+        guard let parsed = parsedLogin(at: activeAuthURL), parsed.isWorkspaceSwitchedCopy,
+              let identity = parsed.localIdentity,
+              let profile = try? loadRegistry().accounts.first(where: { identity.matches($0) }) else { return false }
+        return !mayReplaceSavedLogin(at: profileAuthURL(id: profile.id), with: parsed)
     }
 
     private func readActiveCredential() throws -> (bytes: Data, identity: AccountIdentity, parsed: ParsedCredential)? {

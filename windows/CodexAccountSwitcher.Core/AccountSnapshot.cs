@@ -112,7 +112,7 @@ public sealed record AccountRow(
     string UsageStatus = "loaded",
     string? Title = null,
     SubscriptionPresentation? SubscriptionView = null,
-    bool NeedsSignIn = false)
+    bool WorkspaceReverted = false)
 {
     public string DisplayTitle => !string.IsNullOrEmpty(Title)
         ? Title

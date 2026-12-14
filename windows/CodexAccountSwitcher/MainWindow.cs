@@ -251,8 +251,8 @@ public sealed class MainWindow : Window
                         State.Settings.ShowsFiveHourUsage ? Reset(usage.ResetsAt) : null,
                         staleWarning: !State.Settings.ShowsFiveHourUsage ? staleError : null));
                     details.ToolTip = row.UsageError;
-                } else if (row.NeedsSignIn) {
-                    var signIn = Text(T("workspace_sign_in_again"), 10.5);
+                } else if (row.WorkspaceReverted) {
+                    var signIn = Text(T("workspace_reselect"), 10.5);
                     signIn.Foreground = B("Warning");
                     signIn.ToolTip = row.UsageError;
                     AutomationProperties.SetHelpText(signIn, row.UsageError ?? "");

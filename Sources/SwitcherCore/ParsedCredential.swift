@@ -194,16 +194,21 @@ struct ParsedCredential: Sendable {
     }
 
     /// True when the login is labelled with one workspace (`tokens.account_id`) but was
-    /// signed in to another (the ID token's `chatgpt_account_id`), or its access token
-    /// already belongs to another. Codex Desktop's in-app workspace switch produces this:
-    /// it relabels the login without a new sign-in, so the copy shares its refresh token
-    /// with the original login and every token refresh returns the original workspace.
-    /// Saving such a copy as its own account makes two accounts overwrite each other.
+    /// signed in to another (the ID token's `chatgpt_account_id`). Codex Desktop's in-app
+    /// workspace switch produces this without a new sign-in, so the login shares its
+    /// sign-in (and refresh token) with the original workspace. It works, but must never
+    /// replace a separate sign-in that carries the same workspace label.
     var isWorkspaceSwitchedCopy: Bool {
-        guard hasTokens, let selected = selectedAccountID else { return false }
-        if let home = tokenAccountID, home != selected { return true }
-        if let access = accessAccountID, access != selected { return true }
-        return false
+        guard hasTokens, let selected = selectedAccountID, let home = tokenAccountID else { return false }
+        return home != selected
+    }
+
+    /// True when the access token already belongs to a different workspace than the label,
+    /// so usage reads and requests reach the wrong workspace. Codex CLIs without workspace
+    /// routing fall back to the sign-in's own workspace when they refresh a switched login.
+    var hasRevertedWorkspace: Bool {
+        guard hasTokens, let selected = selectedAccountID, let access = accessAccountID else { return false }
+        return access != selected
     }
 
     static func decode(_ data: Data) throws -> ParsedCredential {

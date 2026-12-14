@@ -172,6 +172,7 @@ struct MenuBarPopover: View {
                         isActive: account.id == model.activeAccountID,
                         language: model.settings.language,
                         showsFiveHourUsage: model.settings.showsFiveHourUsage,
+                        workspaceReverted: model.revertedWorkspaceAccountIDs.contains(account.id),
                         now: now
                     )
                     .equatable()

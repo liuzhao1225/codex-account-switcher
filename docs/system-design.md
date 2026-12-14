@@ -32,7 +32,7 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 
 ## 4. Switching Sequence (`SwitchService`)
 
-1. Validate target profile existence and preflight active registry state. A target whose saved login is a workspace-switched copy (see below) is refused before Desktop closes.
+1. Validate target profile existence and preflight active registry state. A target whose saved login has reverted to another workspace (see below) is refused before Desktop closes.
 2. `closeDesktop`:
    - macOS requests graceful termination of `com.openai.codex` (`/Applications/Codex.app` or `/Applications/ChatGPT.app`) and waits up to 30s.
    - Windows terminates matched Codex Desktop process trees (`DesktopProcessTree`) while preserving independent CLI sessions.
@@ -45,13 +45,12 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 
 ### Workspace-switched logins
 
-Codex Desktop can switch workspace inside one sign-in by relabelling `tokens.account_id` (and minting an access token for the new workspace) without a new login. The result shares its refresh token with the original sign-in, and every token refresh returns the sign-in's own workspace (the ID token's `chatgpt_account_id`). If such a login is saved as its own profile, two profiles hold one sign-in and overwrite each other.
+Codex Desktop can switch workspace inside one sign-in by relabelling `tokens.account_id` and minting an access token for the new workspace, without a new login. A fresh sign-in lands on the account's own workspace, so this is how secondary workspaces are reached, and such a login is saved as its own profile. It shares its sign-in and refresh token with the original workspace, though, and a Codex CLI without workspace routing that refreshes it gets an access token for the sign-in's own workspace (the ID token's `chatgpt_account_id`), so the profile silently reads and uses the wrong workspace.
 
-`ParsedCredential.isWorkspaceSwitchedCopy` flags a login whose `tokens.account_id` differs from the ID token's `chatgpt_account_id`, or from the access token's own `chatgpt_account_id` when it is a readable JWT. The core then:
+`ParsedCredential` separates the two states:
 
-- never imports such a login as a new profile, and never writes it over a saved login unless that saved login is a switched copy of the same sign-in; Codex is left on an unmanaged login (`activeAccountID = nil`) with an explanatory error on switch or Register Current Account;
-- refuses `saveCurrentCredential` if it would overwrite a separate sign-in;
-- excludes flagged profiles from quota polling and subscription renewal, clears their cached usage, and marks their rows `needsSignIn` so the user removes and re-adds them with Add Account.
+- `isWorkspaceSwitchedCopy`: `tokens.account_id` differs from the ID token's `chatgpt_account_id`. Such a login is never written over a saved login unless that saved login is a switched copy of the same sign-in, and `saveCurrentCredential` refuses to overwrite a separate sign-in. When the only matching profile is a separate sign-in, Codex is left on an unmanaged login (`activeAccountID = nil`); only this collision (`activeLoginConflictsWithSavedSignIn`) produces the `workspaceSwitchedLogin` error on switch or Register Current Account.
+- `hasRevertedWorkspace`: the access token's own `chatgpt_account_id` (when it is a readable JWT) differs from `tokens.account_id`. Reverted profiles are refused as switch targets before Desktop closes, excluded from quota polling and subscription renewal (their due auto-reset checkpoints are recorded as unread and no longer schedule refreshes), have their cached usage cleared, and are marked `workspaceReverted`. Choosing the workspace again in Codex while signed in to the original workspace mints a correct token, which credential sync saves back into the profile.
 
 ## 5. Isolated `codex app-server` Transport (`CodexClient`)
 
