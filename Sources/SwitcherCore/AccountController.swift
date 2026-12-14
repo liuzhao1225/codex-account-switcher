@@ -330,43 +330,62 @@ open class AccountController {
         }
         var cacheEntries: [UsageCacheEntry] = []
         cacheEntries.reserveCapacity(currentAccounts.count)
-        await withTaskGroup(of: UsageRefreshResult.self) { group in
-            for account in currentAccounts where !revertedIDs.contains(account.id) {
-                guard let home = homes[account.id] else { continue }
-                let expectedAccountID = account.accountID
-                group.addTask { [codex] in
-                    do {
-                        try Task.checkCancellation()
-                        return .success(
-                            account.id,
-                            try await codex.readWeeklyUsage(profileHome: home, expectedAccountID: expectedAccountID)
-                        )
-                    } catch {
-                        return .failure(account.id, error.localizedDescription)
+        // Accounts holding one refresh token are read one at a time, sharing a renewal before
+        // the next read, so two of them never renew the same token at once.
+        let polled = currentAccounts.filter { !revertedIDs.contains($0.id) }
+        let groups = await store.refreshTokenGroups(for: polled)
+        await withTaskGroup(of: [UsageRefreshResult].self) { group in
+            for members in groups {
+                let reads = members.compactMap { id -> (id: UUID, home: URL, accountID: String?)? in
+                    guard let home = homes[id], let account = polled.first(where: { $0.id == id }) else { return nil }
+                    return (id, home, account.accountID)
+                }
+                guard !reads.isEmpty else { continue }
+                group.addTask { [codex, store] in
+                    var results: [UsageRefreshResult] = []
+                    for (index, read) in reads.enumerated() {
+                        if index > 0 {
+                            try? await store.shareRenewedRefreshTokens(beforeUpdatingProfile: { home in
+                                try await codex.stopUsageSession(profileHome: home)
+                            })
+                        }
+                        do {
+                            try Task.checkCancellation()
+                            results.append(.success(
+                                read.id,
+                                try await codex.readWeeklyUsage(profileHome: read.home, expectedAccountID: read.accountID)
+                            ))
+                        } catch {
+                            results.append(.failure(read.id, error.localizedDescription))
+                        }
                     }
+                    return results
                 }
             }
-            for await result in group {
-                guard !Task.isCancelled else { continue }
-                switch result {
-                case let .success(id, usage):
-                    guard let account = accounts.first(where: { $0.id == id }) else { continue }
-                    let previous = usageStates[id]?.displayedUsage
-                    usageStates[id] = .loaded(usage)
-                    let finalUsage = await observeResetExpiry(profile: account, usage: usage, error: nil) ?? usage
-                    cacheEntries.append(UsageCacheEntry(profileID: id, usage: finalUsage, fetchedAt: Date()))
-                    notifyIfLowUsage(for: account, previous: previous)
-                case let .failure(id, message):
-                    guard let account = accounts.first(where: { $0.id == id }) else { continue }
-                    _ = await observeResetExpiry(profile: account, usage: nil, error: message)
-                    if let cached = usageStates[id]?.displayedUsage {
-                        usageStates[id] = .stale(cached, message)
-                    } else {
-                        usageStates[id] = .unavailable(message)
+            for await batch in group {
+                for result in batch where !Task.isCancelled {
+                    switch result {
+                    case let .success(id, usage):
+                        guard let account = accounts.first(where: { $0.id == id }) else { continue }
+                        let previous = usageStates[id]?.displayedUsage
+                        usageStates[id] = .loaded(usage)
+                        let finalUsage = await observeResetExpiry(profile: account, usage: usage, error: nil) ?? usage
+                        cacheEntries.append(UsageCacheEntry(profileID: id, usage: finalUsage, fetchedAt: Date()))
+                        notifyIfLowUsage(for: account, previous: previous)
+                    case let .failure(id, message):
+                        guard let account = accounts.first(where: { $0.id == id }) else { continue }
+                        _ = await observeResetExpiry(profile: account, usage: nil, error: message)
+                        if let cached = usageStates[id]?.displayedUsage {
+                            usageStates[id] = .stale(cached, message)
+                        } else {
+                            usageStates[id] = .unavailable(message)
+                        }
                     }
                 }
             }
         }
+        // Usage reads and reset-credit calls may have renewed logins.
+        await shareRenewedRefreshTokens()
         if !Task.isCancelled, !cacheEntries.isEmpty {
             do { try await store.cacheWeeklyUsage(cacheEntries) }
             catch { reportError(error) }
@@ -544,7 +563,13 @@ open class AccountController {
         subscriptionAuthAttempts[account.id] = Date()
         do {
             let home = await store.profileHome(id: account.id)
-            let identity = try await codex.refreshIdentity(profileHome: home)
+            let renewal: Result<AccountIdentity, any Error>
+            do { renewal = .success(try await codex.refreshIdentity(profileHome: home)) }
+            catch { renewal = .failure(error) }
+            // The renewal rotated the refresh token this account may share with others, even when
+            // its identity check fails, so share it before the next account is renewed.
+            await shareRenewedRefreshTokens()
+            let identity = try renewal.get()
             guard identity.matches(account) else { throw LiveSubscriptionError.invalidCredential }
             try Task.checkCancellation()
             let value: LiveSubscription
@@ -986,6 +1011,20 @@ open class AccountController {
                 activeIdentityConfirmed = false
             }
             throw error
+        }
+        // A token Codex Desktop renewed reaches the saved logins that share its sign-in.
+        await shareRenewedRefreshTokens()
+    }
+
+    /// Hand a refresh token that one copy of a sign-in renewed to the copies still holding the
+    /// old one, stopping their usage readers first. A failure leaves the change to the next pass.
+    private func shareRenewedRefreshTokens() async {
+        do {
+            try await store.shareRenewedRefreshTokens(beforeUpdatingProfile: { [codex] home in
+                try await codex.stopUsageSession(profileHome: home)
+            })
+        } catch {
+            reportError(error)
         }
     }
 

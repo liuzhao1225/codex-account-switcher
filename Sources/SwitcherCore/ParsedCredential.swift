@@ -183,10 +183,85 @@ struct ParsedCredential: Sendable {
     let accessAccountID: String?
     let email: String?
     let rawEmail: String?
+    /// The ChatGPT user named by the ID token, when it says.
+    let userID: String?
     let rawAccessToken: String?
+    let rawRefreshToken: String?
+    /// When Codex last renewed this login's tokens (`last_refresh`).
+    let lastRefresh: Date?
     let planType: String?
     let subscriptionActiveUntilText: String?
     let subscriptionLastCheckedText: String?
+
+    /// The refresh token, when this is a ChatGPT login that has one.
+    var refreshToken: String? {
+        guard hasTokens, let token = rawRefreshToken, !token.isEmpty else { return nil }
+        return token
+    }
+
+    /// True when `other` belongs to the same ChatGPT user (ID-token user and email), as every
+    /// workspace copy of one sign-in does. It only guards a refresh-token match: a separate
+    /// sign-in of the same user never holds the same refresh token.
+    func isSameUser(as other: ParsedCredential) -> Bool {
+        guard hasTokens, other.hasTokens else { return false }
+        var compared = false
+        if let mine = userID, let theirs = other.userID {
+            guard mine == theirs else { return false }
+            compared = true
+        }
+        if let mine = email, let theirs = other.email {
+            guard mine.equalsIgnoringCase(theirs) else { return false }
+            compared = true
+        }
+        if compared { return true }
+        guard let mine = tokenAccountID, let theirs = other.tokenAccountID else { return false }
+        return mine == theirs
+    }
+
+    /// `data` with only `tokens.refresh_token` changed to `newToken`, every other byte kept, or
+    /// nil when the token cannot be replaced without touching anything else.
+    static func replacingRefreshToken(in data: Data, with newToken: String) -> Data? {
+        guard let current = try? decode(data), let oldToken = current.refreshToken,
+              !newToken.isEmpty, oldToken != newToken else { return nil }
+        let old = Array(jsonStringLiteral(oldToken).utf8)
+        let bytes = [UInt8](data)
+        var matches: [Int] = []
+        if bytes.count >= old.count {
+            for start in 0...(bytes.count - old.count) where bytes[start] == old[0] {
+                if bytes[start..<(start + old.count)].elementsEqual(old) { matches.append(start) }
+            }
+        }
+        guard matches.count == 1 else { return nil }
+        var result = bytes
+        result.replaceSubrange(matches[0]..<(matches[0] + old.count), with: Array(jsonStringLiteral(newToken).utf8))
+        let updated = Data(result)
+        guard let parsed = try? decode(updated), parsed.refreshToken == newToken,
+              parsed.selectedAccountID == current.selectedAccountID,
+              parsed.rawAccessToken == current.rawAccessToken,
+              parsed.tokenAccountID == current.tokenAccountID, parsed.rawEmail == current.rawEmail,
+              parsed.userID == current.userID, parsed.lastRefresh == current.lastRefresh else { return nil }
+        return updated
+    }
+
+    /// A JSON string literal escaped as Codex (serde_json) writes it.
+    private static func jsonStringLiteral(_ value: String) -> String {
+        var result = "\""
+        for scalar in value.unicodeScalars {
+            switch scalar {
+            case "\"": result += "\\\""
+            case "\\": result += "\\\\"
+            case "\n": result += "\\n"
+            case "\r": result += "\\r"
+            case "\t": result += "\\t"
+            case "\u{08}": result += "\\b"
+            case "\u{0C}": result += "\\f"
+            case let control where control.value < 0x20:
+                result += String(format: "\\u%04x", control.value)
+            default: result.unicodeScalars.append(scalar)
+            }
+        }
+        return result + "\""
+    }
 
     var localIdentity: AccountIdentity? {
         guard hasTokens, let accountID = selectedAccountID ?? tokenAccountID else { return nil }
@@ -216,9 +291,12 @@ struct ParsedCredential: Sendable {
         var accountID: String?
         var idToken: String?
         var accessToken: String?
+        var refreshToken: String?
+        var lastRefreshText: String?
         do {
             try FastJSONParser.parseObject(from: data) { parser in
                 var seenTokens = false
+                var seenLastRefresh = false
                 try parser.members { key, parser in
                     if key == "tokens", !seenTokens {
                         seenTokens = true
@@ -227,6 +305,7 @@ struct ParsedCredential: Sendable {
                         var seenAccount = false
                         var seenID = false
                         var seenAccess = false
+                        var seenRefresh = false
                         try parser.members { subkey, parser in
                             switch subkey {
                             case "account_id" where !seenAccount:
@@ -238,10 +317,18 @@ struct ParsedCredential: Sendable {
                             case "access_token" where !seenAccess:
                                 seenAccess = true
                                 accessToken = try parser.optionalString()
+                            case "refresh_token" where !seenRefresh:
+                                seenRefresh = true
+                                refreshToken = try parser.optionalString()
                             default:
                                 try parser.skipValue(depth: 2)
                             }
                         }
+                    } else if key == "last_refresh", !seenLastRefresh {
+                        seenLastRefresh = true
+                        // Any other value leaves the renewal time unknown.
+                        if parser.peek == 0x22 { lastRefreshText = try parser.string() }
+                        else { try parser.skipValue(depth: 1) }
                     } else {
                         try parser.skipValue(depth: 1)
                     }
@@ -253,6 +340,7 @@ struct ParsedCredential: Sendable {
 
         var rawEmail: String?
         var tokenAccountID: String?
+        var userID: String?
         var planType: String?
         var activeUntilText: String?
         var lastCheckedText: String?
@@ -260,6 +348,7 @@ struct ParsedCredential: Sendable {
             let claims = try decodeClaims(idToken)
             rawEmail = claims.email
             tokenAccountID = claims.accountID
+            userID = claims.chatGPTUserID ?? claims.userID
             planType = claims.planType
             activeUntilText = claims.activeUntil
             lastCheckedText = claims.lastChecked
@@ -274,7 +363,10 @@ struct ParsedCredential: Sendable {
             accessAccountID: nonempty(accessAccountID),
             email: nonempty(rawEmail),
             rawEmail: rawEmail,
+            userID: nonempty(userID),
             rawAccessToken: accessToken,
+            rawRefreshToken: refreshToken,
+            lastRefresh: lastRefreshText.flatMap(ISO8601Timestamp.parse),
             planType: planType,
             subscriptionActiveUntilText: activeUntilText,
             subscriptionLastCheckedText: lastCheckedText
@@ -336,6 +428,8 @@ struct ParsedCredential: Sendable {
     private struct DecodedClaims {
         var email: String?
         var accountID: String?
+        var chatGPTUserID: String?
+        var userID: String?
         var planType: String?
         var activeUntil: String?
         var lastChecked: String?
@@ -426,11 +520,21 @@ struct ParsedCredential: Sendable {
                             var seenPlan = false
                             var seenUntil = false
                             var seenChecked = false
+                            var seenChatGPTUser = false
+                            var seenUser = false
                             try parser.members { subkey, parser in
                                 switch subkey {
                                 case "chatgpt_account_id" where !seenAccount:
                                     seenAccount = true
                                     claims.accountID = try parser.optionalString()
+                                case "chatgpt_user_id" where !seenChatGPTUser:
+                                    seenChatGPTUser = true
+                                    if parser.peek == 0x22 { claims.chatGPTUserID = try parser.string() }
+                                    else { try parser.skipValue(depth: 2) }
+                                case "user_id" where !seenUser:
+                                    seenUser = true
+                                    if parser.peek == 0x22 { claims.userID = try parser.string() }
+                                    else { try parser.skipValue(depth: 2) }
                                 case "chatgpt_plan_type" where !seenPlan:
                                     seenPlan = true
                                     claims.planType = try parser.optionalString()
