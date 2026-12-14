@@ -259,9 +259,10 @@ struct WorkspaceSwitchedLoginTests {
         try await fixture.store.seedActiveProfile(personal)
         try await fixture.addSaved(team, selected: "team", home: "personal", access: "team")
         let teamHome = await fixture.store.profileHome(id: team.id)
-        // The 10-minute checkpoint of the team's banked reset falls due shortly.
-        let checkpointAt = Date().addingTimeInterval(1.5)
-        let client = UsageRecorder(creditHome: teamHome, creditExpiry: checkpointAt.addingTimeInterval(600))
+        // The 10-minute checkpoint of the team's banked reset falls due a few seconds after the
+        // healthy poll reads it. Anchoring it to that read, not to the test's start, keeps a slow
+        // machine from reaching the checkpoint during the healthy poll, which rightly consumes it.
+        let client = UsageRecorder(creditHome: teamHome, checkpointLead: 3)
         let model = AccountController(store: fixture.store, codex: client,
                                       switchService: SwitchService(desktop: CountingDesktop(), store: fixture.store,
                                                                    codex: CredentialIdentity()))
@@ -271,6 +272,7 @@ struct WorkspaceSwitchedLoginTests {
         await model.setAutoResetEnabled(true)
         await model.waitForWeeklyUsageRefresh()
         #expect(await client.polledHomes.contains(teamHome))
+        let checkpointAt = try #require(await client.creditExpiry).addingTimeInterval(-600)
 
         // A Codex CLI without workspace routing renews the team login back to the personal workspace.
         try WorkspaceFixture.login(selected: "team", home: "personal", access: "personal")
@@ -366,11 +368,13 @@ private actor RewritingDesktop: DesktopControlling {
 private actor UsageRecorder: AccountClient {
     private(set) var polledHomes: [URL] = []
     private(set) var consumeCalls = 0
+    /// Set by the first read of `creditHome`: its 10-minute checkpoint falls `checkpointLead` seconds later.
+    private(set) var creditExpiry: Date?
     let creditHome: URL?
-    let creditExpiry: Date?
-    init(creditHome: URL? = nil, creditExpiry: Date? = nil) {
+    let checkpointLead: TimeInterval?
+    init(creditHome: URL? = nil, checkpointLead: TimeInterval? = nil) {
         self.creditHome = creditHome
-        self.creditExpiry = creditExpiry
+        self.checkpointLead = checkpointLead
     }
     func readIdentity(profileHome: URL) async throws -> AccountIdentity {
         guard let identity = try CredentialIdentity.read(from: profileHome) else { throw CodexClientError.identityUnavailable }
@@ -383,6 +387,9 @@ private actor UsageRecorder: AccountClient {
     }
     func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         polledHomes.append(profileHome)
+        if profileHome == creditHome, creditExpiry == nil, let checkpointLead {
+            creditExpiry = Date().addingTimeInterval(600 + checkpointLead)
+        }
         let credits = profileHome == creditHome ? creditExpiry.map {
             [BankedResetCredit(id: "team-credit", status: "available", resetType: "codexRateLimits", expiresAt: $0)]
         } : nil
