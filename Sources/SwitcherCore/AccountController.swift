@@ -63,7 +63,8 @@ open class AccountController {
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
     private var startTask: Task<Void, Never>?
-    private var liveQuotaProfiles: Set<UUID> = []
+    private static let autoSwitchThreshold = 5
+    private var lastLowQuotaScanAccountID: UUID?
     private var usageRefreshTask: Task<Void, Never>?
     private var subscriptionRefreshTask: Task<Void, Never>?
     private var usageTeardownTask: Task<Void, Never>?
@@ -220,7 +221,7 @@ open class AccountController {
         refreshWeeklyUsage(activeOnly: false)
     }
 
-    private func refreshWeeklyUsage(activeOnly: Bool, allowsAutoSwitch: Bool = true) {
+    func refreshWeeklyUsage(activeOnly: Bool, allowsAutoSwitch: Bool = true) {
         guard !isMutating, usageRefreshTask == nil else { return }
         hasPendingResetCheck = false
         let teardown = usageTeardownTask
@@ -229,12 +230,30 @@ open class AccountController {
             await teardown?.value
             guard !Task.isCancelled else { self.usageRefreshTask = nil; return }
             if !activeOnly { await self.cancelLiveSubscriptionRefresh() }
-            let checkedProfiles = await self.performWeeklyUsageRefresh(activeOnly: activeOnly)
-            self.usageRefreshTask = nil
+            var checkedProfiles = await self.performWeeklyUsageRefresh(activeOnly: activeOnly)
+            var checkedAllAccounts = !activeOnly
+
             if allowsAutoSwitch, !Task.isCancelled,
+               let source = self.activeAccountID, checkedProfiles.contains(source) {
+                if self.isAtAutoSwitchThreshold(source) {
+                    if activeOnly && self.lastLowQuotaScanAccountID != source {
+                        await self.cancelLiveSubscriptionRefresh()
+                        checkedProfiles = await self.performWeeklyUsageRefresh(activeOnly: false)
+                        checkedAllAccounts = true
+                    }
+                } else {
+                    self.lastLowQuotaScanAccountID = nil
+                }
+            }
+
+            self.usageRefreshTask = nil
+            if allowsAutoSwitch, checkedAllAccounts, !Task.isCancelled,
                let source = self.activeAccountID, checkedProfiles.contains(source),
-               let target = self.quotaSwitchTarget(from: source) {
-                await self.switchAccount(to: target, exhaustedAccountID: source)
+               self.isAtAutoSwitchThreshold(source) {
+                self.lastLowQuotaScanAccountID = source
+                if let target = self.quotaSwitchTarget(from: source, checkedProfiles: checkedProfiles) {
+                    await self.switchAccount(to: target, lowQuotaAccountID: source)
+                }
             }
             self.completeRefreshCycle()
         }
@@ -285,6 +304,7 @@ open class AccountController {
 
     public func stopBackgroundUsageRefresh() {
         isBackgroundUsageRefreshEnabled = false
+        lastLowQuotaScanAccountID = nil
         backgroundPollGeneration = UUID()
         hasPendingResetCheck = false
         backgroundPollTask?.cancel()
@@ -346,7 +366,6 @@ open class AccountController {
                 case let .success(id, usage):
                     guard let account = accounts.first(where: { $0.id == id }) else { continue }
                     let previous = usageStates[id]?.displayedUsage
-                    liveQuotaProfiles.insert(id)
                     usageStates[id] = .loaded(usage)
                     let finalUsage = await observeResetExpiry(profile: account, usage: usage, error: nil) ?? usage
                     cacheEntries.append(UsageCacheEntry(profileID: id, usage: finalUsage, fetchedAt: Date()))
@@ -376,16 +395,18 @@ open class AccountController {
         return checkedProfiles
     }
 
-    private func quotaSwitchTarget(from source: UUID) -> UUID? {
-        guard activeIdentityConfirmed,
-              case let .loaded(usage)? = usageStates[source],
-              usage.remainingPercent == 0 || usage.fiveHourRemainingPercent == 0 else { return nil }
+    private func isAtAutoSwitchThreshold(_ id: UUID) -> Bool {
+        guard activeIdentityConfirmed, case let .loaded(usage)? = usageStates[id] else { return false }
+        return usage.remainingPercent <= Self.autoSwitchThreshold
+            || usage.fiveHourRemainingPercent.map { $0 <= Self.autoSwitchThreshold } == true
+    }
 
-        return accounts.first { account in
-            guard account.id != source, liveQuotaProfiles.contains(account.id),
+    private func quotaSwitchTarget(from source: UUID, checkedProfiles: Set<UUID>) -> UUID? {
+        accounts.first { account in
+            guard account.id != source, checkedProfiles.contains(account.id),
                   case let .loaded(candidate)? = usageStates[account.id],
                   let fiveHour = candidate.fiveHourRemainingPercent else { return false }
-            return candidate.remainingPercent > 0 && fiveHour > 0
+            return candidate.remainingPercent > Self.autoSwitchThreshold && fiveHour > Self.autoSwitchThreshold
         }?.id
     }
 
@@ -583,22 +604,23 @@ open class AccountController {
     }
 
     public func switchAccount(to id: UUID) async {
-        await switchAccount(to: id, exhaustedAccountID: nil)
+        await switchAccount(to: id, lowQuotaAccountID: nil)
     }
 
-    private func switchAccount(to id: UUID, exhaustedAccountID: UUID?) async {
+    private func switchAccount(to id: UUID, lowQuotaAccountID: UUID?) async {
         guard !isMutating, !isAddingAccount else { return }
         isMutating = true
         defer {
             isMutating = false
-            // A failed automatic switch can retry on the next poll.
-            refreshWeeklyUsage(activeOnly: false, allowsAutoSwitch: exhaustedAccountID == nil)
+            // Avoid another automatic switch during the immediate follow-up refresh.
+            refreshWeeklyUsage(activeOnly: false, allowsAutoSwitch: lowQuotaAccountID == nil)
         }
         do {
             try await cancelUsageRefresh()
             try await syncActiveIdentity()
-            if let exhaustedAccountID {
-                guard activeIdentityConfirmed, activeAccountID == exhaustedAccountID else { return }
+            if let lowQuotaAccountID {
+                guard activeAccountID == lowQuotaAccountID,
+                      isAtAutoSwitchThreshold(lowQuotaAccountID) else { return }
             }
             guard id != activeAccountID else { return }
             try await switchService.switchAccount(to: id)
