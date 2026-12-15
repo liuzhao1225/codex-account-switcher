@@ -63,7 +63,8 @@ Get the [latest unified release](https://github.com/liuzhao1225/codex-account-sw
 
 - Saved profiles live in `~/Library/Application Support/Codex Account Switcher/` on macOS (`0700` directories, `0600` files) and `%LOCALAPPDATA%\Codex Account Switcher\` on Windows (current-user ACLs).
 - Every `codex app-server` session runs with file-backed credentials (`cli_auth_credentials_store="file"`) and disables background plugin/app sync (`features.plugins=false`, `features.remote_plugin=false`, `features.apps=false`, `features.shell_snapshot=false`) so profile folders stay lightweight.
-- Idle quota sessions expire after 90 seconds, releasing child processes between 5-minute background polls while reusing warm sessions during active UI interactions.
+- Background quota checks run every minute for the active account and every five minutes for other accounts. Idle quota sessions expire after 90 seconds.
+- If either quota reaches zero, the app switches to the first saved account with a successful quota reading showing both limits above zero.
 - No developer-operated proxy, telemetry, or third-party forecast polling is included.
 
 ## Development

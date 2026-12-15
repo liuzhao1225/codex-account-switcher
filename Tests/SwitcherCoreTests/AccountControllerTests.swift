@@ -4,6 +4,35 @@ import Testing
 
 @MainActor
 struct AccountControllerTests {
+    @Test(arguments: [true, false])
+    func switchesOnEitherExhaustedQuota(weeklyExhausted: Bool) async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        for (accountID, fiveHour) in [("blocked-weekly", 50), ("blocked-five-hour", 0), ("available", 50)] {
+            let email = "\(accountID)@example.test"
+            let profile = AccountProfile(
+                id: UUID(), displayName: email, email: email, accountID: accountID, createdAt: Date()
+            )
+            let home = try await fixture.store.createProfileDirectory(id: profile.id)
+            try TestAuthFixture.authJSON(accountID: accountID, email: email, accessToken: accountID)
+                .write(to: home.appendingPathComponent("auth.json"))
+            try await fixture.store.addProfile(profile)
+            await fixture.client.setAccountQuota(
+                accountID, weekly: accountID == "blocked-weekly" ? 0 : 50, fiveHour: fiveHour
+            )
+        }
+        await fixture.client.setQuota(weekly: weeklyExhausted ? 0 : 50, fiveHour: weeklyExhausted ? 50 : 0)
+        await fixture.model.start()
+        fixture.model.refreshWeeklyUsage()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        let registry = try await fixture.store.loadRegistry()
+        let target = try #require(registry.accounts.first { $0.accountID == "available" })
+        #expect(registry.activeAccountID == target.id)
+        #expect(fixture.model.activeAccountID == target.id)
+    }
+
     @Test func movingAnAccountUpdatesTheListAndPersistsItsOrder() async throws {
         let fixture = try ControllerFixture()
         defer { fixture.clean() }
@@ -528,6 +557,7 @@ private actor FixtureClient: AccountClient {
     private(set) var identityReads = 0
     private var usageFails = false
     private var usageError: (any Error)?
+    private var accountQuotas: [String: (weekly: Int, fiveHour: Int)] = [:]
     private var weeklyRemaining = 72
     private var fiveHourRemaining: Int? = 18
     private var resetExpiry: Date?
@@ -561,15 +591,28 @@ private actor FixtureClient: AccountClient {
         weeklyRemaining = weekly
         fiveHourRemaining = fiveHour
     }
+    func setAccountQuota(_ id: String, weekly: Int, fiveHour: Int) {
+        accountQuotas[id] = (weekly, fiveHour)
+    }
     func setResetExpiry(_ date: Date) { resetExpiry = date }
     func readIdentity(profileHome: URL) async throws -> AccountIdentity {
         identityReads += 1
+        if !accountQuotas.isEmpty, let identity = try CredentialIdentity.read(from: profileHome) {
+            return identity
+        }
         return AccountIdentity(accountID: "demo-account", email: "demo@example.test")
     }
     func readWeeklyUsage(profileHome: URL, expectedAccountID: String?) async throws -> WeeklyUsage {
         lastExpectedAccountID = expectedAccountID
         if let usageError { throw usageError }
         if usageFails { throw CodexClientError.connectionClosed }
+        if let expectedAccountID, let quota = accountQuotas[expectedAccountID] {
+            return WeeklyUsage(
+                remainingPercent: quota.weekly,
+                resetsAt: Date(timeIntervalSince1970: 2_000_000_000),
+                fiveHourRemainingPercent: quota.fiveHour
+            )
+        }
         let resetConsumed = consumedHomes.contains(profileHome)
         return WeeklyUsage(
             remainingPercent: resetConsumed ? 100 : weeklyRemaining,

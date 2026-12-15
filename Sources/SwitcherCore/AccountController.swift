@@ -63,6 +63,7 @@ open class AccountController {
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
     private var startTask: Task<Void, Never>?
+    private var liveQuotaProfiles: Set<UUID> = []
     private var usageRefreshTask: Task<Void, Never>?
     private var subscriptionRefreshTask: Task<Void, Never>?
     private var usageTeardownTask: Task<Void, Never>?
@@ -216,6 +217,10 @@ open class AccountController {
     }
 
     public func refreshWeeklyUsage() {
+        refreshWeeklyUsage(activeOnly: false)
+    }
+
+    private func refreshWeeklyUsage(activeOnly: Bool, allowsAutoSwitch: Bool = true) {
         guard !isMutating, usageRefreshTask == nil else { return }
         hasPendingResetCheck = false
         let teardown = usageTeardownTask
@@ -223,9 +228,14 @@ open class AccountController {
             guard let self else { return }
             await teardown?.value
             guard !Task.isCancelled else { self.usageRefreshTask = nil; return }
-            await self.cancelLiveSubscriptionRefresh()
-            await self.performWeeklyUsageRefresh()
+            if !activeOnly { await self.cancelLiveSubscriptionRefresh() }
+            let checkedProfiles = await self.performWeeklyUsageRefresh(activeOnly: activeOnly)
             self.usageRefreshTask = nil
+            if allowsAutoSwitch, !Task.isCancelled,
+               let source = self.activeAccountID, checkedProfiles.contains(source),
+               let target = self.quotaSwitchTarget(from: source) {
+                await self.switchAccount(to: target, exhaustedAccountID: source)
+            }
             self.completeRefreshCycle()
         }
     }
@@ -243,7 +253,7 @@ open class AccountController {
         )
     }
 
-    public func startBackgroundUsageRefresh(every interval: Duration = .seconds(300)) async {
+    public func startBackgroundUsageRefresh(every interval: Duration = .seconds(60)) async {
         let generation = UUID()
         backgroundPollGeneration = generation
         isBackgroundUsageRefreshEnabled = true
@@ -253,6 +263,7 @@ open class AccountController {
         guard !Task.isCancelled, isBackgroundUsageRefreshEnabled, backgroundPollGeneration == generation else { return }
         refreshWeeklyUsage()
         backgroundPollTask = Task { [weak self] in
+            var schedule = UsagePollSchedule()
             while !Task.isCancelled {
                 do {
                     try await Task.sleep(for: interval)
@@ -262,7 +273,12 @@ open class AccountController {
                 guard !Task.isCancelled, let self,
                       self.isBackgroundUsageRefreshEnabled,
                       self.backgroundPollGeneration == generation else { return }
-                self.refreshWeeklyUsage()
+                let activeOnly = schedule.tickIsActiveOnly()
+                if !activeOnly && (self.isMutating || self.usageRefreshTask != nil) {
+                    schedule.retryFullRefresh()
+                    continue
+                }
+                self.refreshWeeklyUsage(activeOnly: activeOnly)
             }
         }
     }
@@ -289,8 +305,8 @@ open class AccountController {
         }
     }
 
-    private func performWeeklyUsageRefresh() async {
-        guard !Task.isCancelled else { return }
+    private func performWeeklyUsageRefresh(activeOnly: Bool) async -> Set<UUID> {
+        guard !Task.isCancelled else { return [] }
         do {
             try await syncActiveIdentity()
         } catch {
@@ -298,13 +314,13 @@ open class AccountController {
             for account in accounts {
                 await observeResetExpiry(profile: account, usage: nil, error: error.localizedDescription)
             }
-            return
+            return []
         }
-        guard !Task.isCancelled else { return }
-        if subscriptionClient == nil {
+        guard !Task.isCancelled else { return [] }
+        if !activeOnly && subscriptionClient == nil {
             await refreshSubscriptionSnapshots()
         }
-        let currentAccounts = accounts
+        let currentAccounts = activeOnly ? accounts.filter { $0.id == activeAccountID } : accounts
         let homes = await store.profileHomes(for: currentAccounts.map(\.id))
         var cacheEntries: [UsageCacheEntry] = []
         cacheEntries.reserveCapacity(currentAccounts.count)
@@ -330,6 +346,7 @@ open class AccountController {
                 case let .success(id, usage):
                     guard let account = accounts.first(where: { $0.id == id }) else { continue }
                     let previous = usageStates[id]?.displayedUsage
+                    liveQuotaProfiles.insert(id)
                     usageStates[id] = .loaded(usage)
                     let finalUsage = await observeResetExpiry(profile: account, usage: usage, error: nil) ?? usage
                     cacheEntries.append(UsageCacheEntry(profileID: id, usage: finalUsage, fetchedAt: Date()))
@@ -349,12 +366,27 @@ open class AccountController {
             do { try await store.cacheWeeklyUsage(cacheEntries) }
             catch { reportError(error) }
         }
-        guard !Task.isCancelled, let subscriptionClient else { return }
+        let checkedProfiles = Set(cacheEntries.map(\.profileID))
+        guard !activeOnly, !Task.isCancelled, let subscriptionClient else { return checkedProfiles }
         subscriptionRefreshTask = Task { [weak self] in
             guard let self else { return }
             await self.refreshLiveSubscriptions(using: subscriptionClient)
             self.subscriptionRefreshTask = nil
         }
+        return checkedProfiles
+    }
+
+    private func quotaSwitchTarget(from source: UUID) -> UUID? {
+        guard activeIdentityConfirmed,
+              case let .loaded(usage)? = usageStates[source],
+              usage.remainingPercent == 0 || usage.fiveHourRemainingPercent == 0 else { return nil }
+
+        return accounts.first { account in
+            guard account.id != source, liveQuotaProfiles.contains(account.id),
+                  case let .loaded(candidate)? = usageStates[account.id],
+                  let fiveHour = candidate.fiveHourRemainingPercent else { return false }
+            return candidate.remainingPercent > 0 && fiveHour > 0
+        }?.id
     }
 
     private enum SubscriptionFetchOutcome: Sendable {
@@ -551,12 +583,23 @@ open class AccountController {
     }
 
     public func switchAccount(to id: UUID) async {
+        await switchAccount(to: id, exhaustedAccountID: nil)
+    }
+
+    private func switchAccount(to id: UUID, exhaustedAccountID: UUID?) async {
         guard !isMutating, !isAddingAccount else { return }
         isMutating = true
-        defer { isMutating = false; refreshWeeklyUsage() }
+        defer {
+            isMutating = false
+            // A failed automatic switch can retry on the next poll.
+            refreshWeeklyUsage(activeOnly: false, allowsAutoSwitch: exhaustedAccountID == nil)
+        }
         do {
             try await cancelUsageRefresh()
             try await syncActiveIdentity()
+            if let exhaustedAccountID {
+                guard activeIdentityConfirmed, activeAccountID == exhaustedAccountID else { return }
+            }
             guard id != activeAccountID else { return }
             try await switchService.switchAccount(to: id)
             let registry = try await store.loadRegistry()
@@ -971,4 +1014,16 @@ open class AccountController {
 private struct AutoResetError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
+}
+
+struct UsagePollSchedule {
+    private var elapsed = 0
+
+    // A busy fifth tick leaves the full refresh due on the next tick.
+    mutating func tickIsActiveOnly() -> Bool {
+        elapsed = (elapsed + 1) % 5
+        return elapsed != 0
+    }
+
+    mutating func retryFullRefresh() { elapsed = 4 }
 }

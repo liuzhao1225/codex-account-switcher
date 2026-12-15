@@ -63,7 +63,7 @@ Codex Account Switcher 是一款免费开源的 macOS 与 Windows 原生多账�
 
 - 本地数据保存在 macOS `~/Library/Application Support/Codex Account Switcher/`（目录 `0700`、文件 `0600`）与 Windows `%LOCALAPPDATA%\Codex Account Switcher\`（当前用户私有 ACL）。
 - 所有 `codex app-server` 子进程均强制指定文件凭证（`cli_auth_credentials_store="file"`）并关闭后台插件/应用同步（`features.plugins=false`、`features.remote_plugin=false`、`features.apps=false`、`features.shell_snapshot=false`），不会污染系统钥匙串或在快照目录下载插件仓库。
-- 配额会话空闲 90 秒后自动退出回收内存，在 5 分钟定时轮询之间不保留常驻僵尸进程。
+- 后台每分钟检查当前账号的配额，每 5 分钟检查其他账号的配额。配额会话空闲 90 秒后自动退出。
 - 无开发者自有代理服务器、无遥测上报、无第三方预测网站后台轮询。
 
 ## 本地开发

@@ -5,6 +5,15 @@ import Testing
 
 @MainActor
 struct BackgroundPollingAndSettingsTests {
+    @Test func activeOnlyPollsBetweenFullRefreshes() {
+        var schedule = UsagePollSchedule()
+        let ticks = (1...10).map { _ in schedule.tickIsActiveOnly() }
+        #expect(ticks == [true, true, true, true, false, true, true, true, true, false])
+        schedule.retryFullRefresh()
+        let retry = schedule.tickIsActiveOnly()
+        #expect(!retry)
+    }
+
     @Test func slowUsageReadAcrossPollTicksContinuesPollingWithoutOverlap() async throws {
         let fixture = try PollingFixture()
         defer { fixture.clean() }
