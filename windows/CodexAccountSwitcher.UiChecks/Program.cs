@@ -150,6 +150,15 @@ internal static class Program
             Assert(reminder.SelectedItem as string == "关闭", "Low usage reminders must start off.");
             reminder.SelectedItem = "10%";
             Assert(client.Commands.Last() == "lowUsageThreshold:10", "Selecting a threshold must reach the shared host.");
+            var switchToggle = All<CheckBox>(window).Single(toggle => System.Windows.Automation.AutomationProperties.GetName(toggle) == client.State.Text("auto_switch"));
+            var switchThreshold = All<ComboBox>(window).Single(box => System.Windows.Automation.AutomationProperties.GetName(box) == client.State.Text("auto_switch_threshold"));
+            Assert(switchToggle.IsChecked == true && switchThreshold.SelectedItem as string == "8%",
+                "Automatic switching must start enabled at 8%.");
+            switchThreshold.SelectedItem = "12%";
+            Assert(client.Commands.Last() == "autoSwitchThreshold:12", "Changing the switch threshold must reach the shared host.");
+            switchToggle.IsChecked = false;
+            switchToggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Assert(client.Commands.Last() == "autoSwitch:False", "Disabling automatic switching must reach the shared host.");
             Assert(All<TextBlock>(window).Any(text => text.Text == client.State.Text("auto_reset_hint")),
                 "Settings must disclose real reset consumption and runtime requirements.");
             Assert(All<TextBlock>(window).Any(text => text.Text == client.State.Text("status_bar_usage_window_hint")),
@@ -509,6 +518,13 @@ internal static class Program
                 ["switch_title"] = "切换到 %@？", ["switch_body_windows"] = "将强制结束 Codex Desktop 及其子进程，然后重新打开 Desktop。正在运行的任务会被中断，未保存的状态可能丢失。请先完成或停止 Desktop 任务再切换。独立启动的 CLI 会话保持运行，新 CLI 会话将使用所选账号。"
             });
         }
+        public Task SetAutoSwitchThresholdAsync(int threshold)
+        {
+            Commands.Add("autoSwitchThreshold:" + threshold);
+            State = State with { Settings = State.Settings with { AutoSwitchThreshold = threshold } };
+            return Task.CompletedTask;
+        }
+
         public Task SetLowUsageThresholdAsync(int? threshold)
         {
             Commands.Add("lowUsageThreshold:" + threshold);

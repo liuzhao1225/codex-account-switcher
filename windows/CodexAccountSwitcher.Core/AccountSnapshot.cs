@@ -119,7 +119,8 @@ public sealed record AccountRow(
 }
 
 public sealed record Preferences(string Language = "system", bool ShowsMenuBarPercentage = true, bool ShowsFiveHourUsage = false,
-    string StatusBarUsageWindow = "fiveHour", bool AutoResetEnabled = false, int? LowUsageThreshold = null);
+    string StatusBarUsageWindow = "fiveHour", bool AutoResetEnabled = false, int? LowUsageThreshold = null,
+    bool AutoSwitchEnabled = true, int AutoSwitchThreshold = 8);
 public sealed record AccountSnapshot(
     AccountRow[] Accounts,
     Guid? ActiveAccountID,
@@ -142,6 +143,7 @@ public interface IAccountClient
     AccountSnapshot State { get; }
     event Action? Changed;
     Task SetAccountNoteAsync(Guid accountID, string note);
+    Task SetAutoSwitchThresholdAsync(int threshold);
     Task SetLowUsageThresholdAsync(int? threshold);
     Task CommandAsync(string command, Guid? accountID = null, bool? value = null, string? language = null,
         Guid? targetAccountID = null);

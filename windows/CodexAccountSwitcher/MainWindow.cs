@@ -482,6 +482,19 @@ public sealed class MainWindow : Window
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dataPath) { UseShellExecute = true });
             } catch (Exception ex) { localError = ex.Message; Render(preserveScroll: true); }
         }));
+        Toggle(T("auto_switch"), State.Settings.AutoSwitchEnabled, value => _ = Run("autoSwitch", value: value));
+        var autoSwitchItems = Enumerable.Range(0, 100).Select(percent => $"{percent}%").ToArray();
+        var autoSwitchThreshold = TrackedComboBox(autoSwitchItems, State.Settings.AutoSwitchThreshold);
+        autoSwitchThreshold.IsEnabled = State.Settings.AutoSwitchEnabled && !IsBusy;
+        AutomationProperties.SetName(autoSwitchThreshold, T("auto_switch_threshold"));
+        autoSwitchThreshold.SelectionChanged += async (_, _) => {
+            if (autoSwitchThreshold.SelectedIndex < 0) return;
+            try { await client.SetAutoSwitchThresholdAsync(autoSwitchThreshold.SelectedIndex); }
+            catch (Exception ex) { localError = ex.Message; Render(preserveScroll: true); }
+        };
+        var autoSwitchRow = Pair(Text(T("auto_switch_threshold")), autoSwitchThreshold);
+        autoSwitchRow.Height = 48;
+        settings.Children.Add(autoSwitchRow);
         var lowUsageItems = Enumerable.Range(0, 100).Select(percent => percent == 0 ? T("low_usage_off") : $"{percent}%").ToArray();
         var lowUsage = TrackedComboBox(lowUsageItems, State.Settings.LowUsageThreshold is int threshold and >= 1 and <= 99 ? threshold : 0);
         AutomationProperties.SetName(lowUsage, T("low_usage_reminder"));

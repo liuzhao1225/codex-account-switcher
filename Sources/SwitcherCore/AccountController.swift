@@ -63,7 +63,6 @@ open class AccountController {
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
     private var startTask: Task<Void, Never>?
-    private static let autoSwitchThreshold = 5
     private var lastLowQuotaScanAccountID: UUID?
     private var usageRefreshTask: Task<Void, Never>?
     private var subscriptionRefreshTask: Task<Void, Never>?
@@ -340,13 +339,24 @@ open class AccountController {
         if !activeOnly && subscriptionClient == nil {
             await refreshSubscriptionSnapshots()
         }
-        let currentAccounts = activeOnly ? accounts.filter { $0.id == activeAccountID } : accounts
+        let active = accounts.first { $0.id == activeAccountID }
+        let currentAccounts = (active.map { [$0] } ?? []) + (activeOnly ? [] : accounts.filter { $0.id != activeAccountID })
         let homes = await store.profileHomes(for: currentAccounts.map(\.id))
         var cacheEntries: [UsageCacheEntry] = []
         cacheEntries.reserveCapacity(currentAccounts.count)
+        #if os(Windows)
+        // Starting several Codex app-server processes together can stall quota reads
+        // on Windows. Read the active profile first, then check one profile at a time.
+        let concurrentReads = 1
+        #else
+        let concurrentReads = currentAccounts.count
+        #endif
         await withTaskGroup(of: UsageRefreshResult.self) { group in
-            for account in currentAccounts {
-                guard let home = homes[account.id] else { continue }
+            var profiles = currentAccounts.compactMap { account in
+                homes[account.id].map { (account, $0) }
+            }.makeIterator()
+            func queueNext() {
+                guard !Task.isCancelled, let (account, home) = profiles.next() else { return }
                 let expectedAccountID = account.accountID
                 group.addTask { [codex] in
                     do {
@@ -360,7 +370,9 @@ open class AccountController {
                     }
                 }
             }
-            for await result in group {
+            for _ in 0..<concurrentReads { queueNext() }
+            while let result = await group.next() {
+                queueNext()
                 guard !Task.isCancelled else { continue }
                 switch result {
                 case let .success(id, usage):
@@ -396,9 +408,9 @@ open class AccountController {
     }
 
     private func isAtAutoSwitchThreshold(_ id: UUID) -> Bool {
-        guard activeIdentityConfirmed, case let .loaded(usage)? = usageStates[id] else { return false }
-        return usage.remainingPercent <= Self.autoSwitchThreshold
-            || usage.fiveHourRemainingPercent.map { $0 <= Self.autoSwitchThreshold } == true
+        guard settings.autoSwitchEnabled, activeIdentityConfirmed, case let .loaded(usage)? = usageStates[id] else { return false }
+        return usage.remainingPercent <= settings.autoSwitchThreshold
+            || usage.fiveHourRemainingPercent.map { $0 <= settings.autoSwitchThreshold } == true
     }
 
     private func quotaSwitchTarget(from source: UUID, checkedProfiles: Set<UUID>) -> UUID? {
@@ -406,7 +418,7 @@ open class AccountController {
             guard account.id != source, checkedProfiles.contains(account.id),
                   case let .loaded(candidate)? = usageStates[account.id],
                   let fiveHour = candidate.fiveHourRemainingPercent else { return false }
-            return candidate.remainingPercent > Self.autoSwitchThreshold && fiveHour > Self.autoSwitchThreshold
+            return candidate.remainingPercent > settings.autoSwitchThreshold && fiveHour > settings.autoSwitchThreshold
         }?.id
     }
 
@@ -794,6 +806,20 @@ open class AccountController {
             throw AccountStoreError.invalidUsageThreshold
         }
         try await enqueueThrowingSettingsUpdate { $0.lowUsageThreshold = threshold }
+    }
+
+    public func setAutoSwitchEnabled(_ enabled: Bool) async {
+        await enqueueSettingsUpdate({ $0.autoSwitchEnabled = enabled }) { [weak self] _ in
+            self?.lastLowQuotaScanAccountID = nil
+        }
+    }
+
+    public func setAutoSwitchThreshold(_ threshold: Int) async throws {
+        guard AppSettings.autoSwitchThresholdRange.contains(threshold) else {
+            throw AccountStoreError.invalidAutoSwitchThreshold
+        }
+        try await enqueueThrowingSettingsUpdate { $0.autoSwitchThreshold = threshold }
+        lastLowQuotaScanAccountID = nil
     }
 
     public func setAutoResetEnabled(_ enabled: Bool) async {

@@ -20,6 +20,7 @@ public sealed class CoreClient : IAccountClient, IAsyncDisposable
         [property: JsonPropertyName("accountID")] Guid? AccountID = null,
         [property: JsonPropertyName("targetAccountID")] Guid? TargetAccountID = null,
         [property: JsonPropertyName("note")] string? Note = null,
+        [property: JsonPropertyName("autoSwitchThreshold")] int? AutoSwitchThreshold = null,
         [property: JsonPropertyName("lowUsageThreshold")] int? LowUsageThreshold = null,
         [property: JsonPropertyName("value")] bool? Value = null,
         [property: JsonPropertyName("language")] string? Language = null,
@@ -65,6 +66,9 @@ public sealed class CoreClient : IAccountClient, IAsyncDisposable
 
     public Task SetAccountNoteAsync(Guid accountID, string note)
         => SendAsync(id => new HostCommand(id, "setAccountNote", AccountID: accountID, Note: note));
+
+    public Task SetAutoSwitchThresholdAsync(int threshold)
+        => SendAsync(id => new HostCommand(id, "autoSwitchThreshold", AutoSwitchThreshold: threshold));
 
     public Task SetLowUsageThresholdAsync(int? threshold)
         => SendAsync(id => new HostCommand(id, "lowUsageThreshold", LowUsageThreshold: threshold));

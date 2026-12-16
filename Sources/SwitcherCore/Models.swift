@@ -152,7 +152,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoResetEnabled: Bool
     public var popoverAccountRows: PopoverAccountRows
     public var lowUsageThreshold: Int?
+    public var autoSwitchEnabled: Bool
+    public var autoSwitchThreshold: Int
 
+    public static let defaultAutoSwitchThreshold = 8
+
+    public static let autoSwitchThresholdRange = 0...99
     public static let lowUsageThresholdRange = 1...99
 
     public static let `default` = AppSettings(
@@ -169,7 +174,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         statusBarUsageWindow: StatusBarUsageWindow = .fiveHour,
         autoResetEnabled: Bool = false,
         popoverAccountRows: PopoverAccountRows = .three,
-        lowUsageThreshold: Int? = nil
+        lowUsageThreshold: Int? = nil,
+        autoSwitchEnabled: Bool = true,
+        autoSwitchThreshold: Int = Self.defaultAutoSwitchThreshold
     ) {
         self.language = language
         self.showsMenuBarPercentage = showsMenuBarPercentage
@@ -178,6 +185,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.autoResetEnabled = autoResetEnabled
         self.popoverAccountRows = popoverAccountRows
         self.lowUsageThreshold = lowUsageThreshold
+        self.autoSwitchEnabled = autoSwitchEnabled
+        self.autoSwitchThreshold = autoSwitchThreshold
     }
 
     public init(from decoder: any Decoder) throws {
@@ -202,6 +211,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
             PopoverAccountRows.self,
             forKey: .popoverAccountRows
         ) ?? .three
+        autoSwitchEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoSwitchEnabled) ?? true
+        let threshold = try container.decodeIfPresent(Int.self, forKey: .autoSwitchThreshold)
+        autoSwitchThreshold = threshold.flatMap { Self.autoSwitchThresholdRange.contains($0) ? $0 : nil }
+            ?? Self.defaultAutoSwitchThreshold
         lowUsageThreshold = try container.decodeIfPresent(Int.self, forKey: .lowUsageThreshold)
         if let lowUsageThreshold, !Self.lowUsageThresholdRange.contains(lowUsageThreshold) {
             throw DecodingError.dataCorruptedError(
@@ -356,6 +369,7 @@ public enum AccountStoreError: LocalizedError, Equatable, Sendable {
     case duplicateAccount
     case cannotRemoveActiveAccount
     case accountOperationInProgress
+    case invalidAutoSwitchThreshold
     case invalidUsageThreshold
 
     public var errorDescription: String? {
@@ -376,6 +390,8 @@ public enum AccountStoreError: LocalizedError, Equatable, Sendable {
             "The active account cannot be removed."
         case .accountOperationInProgress:
             "Wait for the current account operation to finish."
+        case .invalidAutoSwitchThreshold:
+            "Auto-switch threshold must be between 0 and 99."
         case .invalidUsageThreshold:
             "The low usage reminder requires a threshold from 1% to 99%."
         }

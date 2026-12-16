@@ -95,6 +95,30 @@ struct SettingsView: View {
             }
 
             sectionLabel("settings_automation")
+            settingRow("auto_switch") {
+                settingSwitch("auto_switch", isOn: Binding(
+                    get: { model.settings.autoSwitchEnabled },
+                    set: { enabled in Task { await model.setAutoSwitchEnabled(enabled) } }
+                ))
+            }
+            settingRow("auto_switch_threshold") {
+                Picker(model.text("auto_switch_threshold"), selection: Binding(
+                    get: { model.settings.autoSwitchThreshold },
+                    set: { threshold in Task {
+                        do { try await model.setAutoSwitchThreshold(threshold) }
+                        catch { model.reportError(error) }
+                    } }
+                )) {
+                    ForEach(AppSettings.autoSwitchThresholdRange, id: \.self) { percent in
+                        Text("\(percent)%").tag(percent)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .disabled(!model.settings.autoSwitchEnabled)
+            }
+            rowDivider
             settingRow("auto_reset") {
                 settingSwitch("auto_reset", isOn: Binding(
                     get: { model.settings.autoResetEnabled },

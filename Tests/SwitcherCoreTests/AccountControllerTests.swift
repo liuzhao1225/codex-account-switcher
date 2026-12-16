@@ -5,11 +5,11 @@ import Testing
 @MainActor
 struct AccountControllerTests {
     @Test(arguments: [true, false], [true, false])
-    func switchesAtFivePercentInEitherQuota(weeklyIsLow: Bool, activeOnly: Bool) async throws {
+    func switchesAtEightPercentInEitherQuota(weeklyIsLow: Bool, activeOnly: Bool) async throws {
         let fixture = try ControllerFixture()
         defer { fixture.clean() }
         try fixture.writeActiveCredential()
-        for (accountID, fiveHour) in [("blocked-weekly", 50), ("blocked-five-hour", 5), ("available", 50)] {
+        for (accountID, fiveHour) in [("blocked-weekly", 50), ("blocked-five-hour", 8), ("available", 50)] {
             let email = "\(accountID)@example.test"
             let profile = AccountProfile(
                 id: UUID(), displayName: email, email: email, accountID: accountID, createdAt: Date()
@@ -19,11 +19,11 @@ struct AccountControllerTests {
                 .write(to: home.appendingPathComponent("auth.json"))
             try await fixture.store.addProfile(profile)
             await fixture.client.setAccountQuota(
-                accountID, weekly: accountID == "blocked-weekly" ? 5 : 50, fiveHour: fiveHour
+                accountID, weekly: accountID == "blocked-weekly" ? 8 : 50, fiveHour: fiveHour
             )
         }
-        await fixture.client.setAccountQuota("available", weekly: 6, fiveHour: 5)
-        await fixture.client.setQuota(weekly: 6, fiveHour: 6)
+        await fixture.client.setAccountQuota("available", weekly: 9, fiveHour: 8)
+        await fixture.client.setQuota(weekly: 9, fiveHour: 9)
         await fixture.model.start()
         let source = try #require(fixture.model.activeAccountID)
         fixture.model.refreshWeeklyUsage()
@@ -31,8 +31,8 @@ struct AccountControllerTests {
         #expect(fixture.model.activeAccountID == source)
 
         // An inactive account can regain headroom before its next scheduled poll.
-        await fixture.client.setAccountQuota("available", weekly: 6, fiveHour: 6)
-        await fixture.client.setQuota(weekly: weeklyIsLow ? 5 : 6, fiveHour: weeklyIsLow ? 6 : 5)
+        await fixture.client.setAccountQuota("available", weekly: 9, fiveHour: 9)
+        await fixture.client.setQuota(weekly: weeklyIsLow ? 8 : 9, fiveHour: weeklyIsLow ? 9 : 8)
         fixture.model.refreshWeeklyUsage(activeOnly: activeOnly)
         await fixture.model.waitForWeeklyUsageRefresh()
         await fixture.model.waitForWeeklyUsageRefresh()

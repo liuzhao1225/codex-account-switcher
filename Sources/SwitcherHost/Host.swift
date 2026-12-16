@@ -8,6 +8,7 @@ private struct Request: Decodable, Sendable {
     var targetAccountID: UUID?
     var note: String?
     var lowUsageThreshold: Int?
+    var autoSwitchThreshold: Int?
     var value: Bool?
     var language: String?
     var error: String?
@@ -185,6 +186,12 @@ final class Host {
                 throw HostError.message("Invalid status bar usage window.")
             }
             await model.setStatusBarUsageWindow(window)
+        case "autoSwitch":
+            guard let enabled = request.value else { throw HostError.message("Missing auto-switch setting.") }
+            await model.setAutoSwitchEnabled(enabled)
+        case "autoSwitchThreshold":
+            guard let threshold = request.autoSwitchThreshold else { throw HostError.message("Missing auto-switch threshold.") }
+            try await model.setAutoSwitchThreshold(threshold)
         case "lowUsageThreshold":
             try await model.setLowUsageThreshold(request.lowUsageThreshold)
         case "dismissError": model.dismissError()
