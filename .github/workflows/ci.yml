@@ -29,18 +29,31 @@ jobs:
         run: node --test scripts/tests/*.test.mjs
 
   test:
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - name: Show selected Swift toolchain
+      - name: Select Xcode 26 toolchain
         run: |
+          set -euo pipefail
+          selected_xcode=$(find /Applications -maxdepth 1 -type d ! -type l -name 'Xcode_26*.app' -print | sort -V | tail -n 1)
+          test -n "$selected_xcode"
+          sudo xcode-select -s "$selected_xcode/Contents/Developer"
           xcode-select -p
           xcrun --find swift
           swift --version
+
+      - name: Cache Swift build artifacts
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: swift-build-macos-15-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ hashFiles('Sources/**') }}
+          restore-keys: |
+            swift-build-macos-15-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+            swift-build-macos-15-
 
       - name: Check changed lines for whitespace errors
         env:

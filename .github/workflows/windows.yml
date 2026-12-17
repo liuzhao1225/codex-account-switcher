@@ -48,10 +48,25 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('windows/**/*.csproj', 'windows/Directory.Build.props', 'windows/global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
       - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6
         with:
           swift-version: swift-6.3.3-release
           swift-build: 6.3.3-RELEASE
+      - name: Cache Swift build artifacts
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: swift-build-${{ runner.os }}-6.3.3-${{ hashFiles('Package.swift', 'Sources/SwitcherCore/**', 'Sources/SwitcherPlatform/**', 'Sources/SwitcherHost/**') }}
+          restore-keys: |
+            swift-build-${{ runner.os }}-6.3.3-
       - name: Validate Windows release tag
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
@@ -68,29 +83,32 @@ jobs:
       - name: Check release routing
         if: github.event_name != 'workflow_call'
         run: node --test scripts/tests/*.test.mjs
-      - name: Build Windows application
-        run: dotnet build windows/CodexAccountSwitcher -c Release --nologo
+      - name: Build Windows application and test harnesses
+        shell: pwsh
+        run: |
+          dotnet build windows/CodexAccountSwitcher.UiChecks -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Windows application and UI checks build failed.' }
+          dotnet build windows/CodexAccountSwitcher.Checks -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Windows checks build failed.' }
+          dotnet build windows/CodexAccountSwitcher.CloseFixture -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop close fixture build failed.' }
       - name: Check Desktop termination, process isolation and Store package path refresh
         shell: pwsh
         run: |
-          dotnet build windows/CodexAccountSwitcher.CloseFixture -c Release --nologo
-          if ($LASTEXITCODE -ne 0) { throw 'Desktop close fixture build failed.' }
-          dotnet run --project windows/CodexAccountSwitcher.Checks -c Release -- desktop-close "$pwd/windows/CodexAccountSwitcher.CloseFixture/bin/Release/net10.0-windows/ChatGPT.exe"
+          dotnet run --no-build --project windows/CodexAccountSwitcher.Checks -c Release -- desktop-close "$pwd/windows/CodexAccountSwitcher.CloseFixture/bin/Release/net10.0-windows/ChatGPT.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Desktop close and package update check failed.' }
       - name: Check Windows signed auto-update verification, swap, rollback, and cleanup
-        run: dotnet run --project windows/CodexAccountSwitcher.Checks -c Release -- windows-update
+        run: dotnet run --no-build --project windows/CodexAccountSwitcher.Checks -c Release -- windows-update
       - name: Check exited-host cancellation and runtime cache integrity
         shell: pwsh
         run: |
-          dotnet run --project windows/CodexAccountSwitcher.Checks -c Release -- host-exit
+          dotnet run --no-build --project windows/CodexAccountSwitcher.Checks -c Release -- host-exit
           if ($LASTEXITCODE -ne 0) { throw 'Host exit check failed.' }
-          dotnet run --project windows/CodexAccountSwitcher.Checks -c Release -- runtime-cache
+          dotnet run --no-build --project windows/CodexAccountSwitcher.Checks -c Release -- runtime-cache
           if ($LASTEXITCODE -ne 0) { throw 'Runtime cache integrity check failed.' }
       - name: Test the same Swift core used by macOS
         shell: pwsh
         run: |
-          dotnet build windows/CodexAccountSwitcher.Checks -c Release --nologo
-          if ($LASTEXITCODE -ne 0) { throw 'Transport fixture build failed.' }
           $env:SWITCHER_TEST_RPC_EXE = Join-Path $pwd 'windows/CodexAccountSwitcher.Checks/bin/Release/net10.0-windows/CodexAccountSwitcher.Checks.exe'
           swift test
       - name: Build the shared core host
@@ -100,9 +118,9 @@ jobs:
         run: |
           $bin = swift build -c release --show-bin-path
           if ($LASTEXITCODE -ne 0) { throw 'Shared host path lookup failed.' }
-          dotnet run --project windows/CodexAccountSwitcher.Checks -c Release -- "$bin/SwitcherHost.exe"
+          dotnet run --no-build --project windows/CodexAccountSwitcher.Checks -c Release -- "$bin/SwitcherHost.exe"
       - name: Check WPF screens and data bindings with synthetic accounts
-        run: dotnet run --project windows/CodexAccountSwitcher.UiChecks -c Release
+        run: dotnet run --no-build --project windows/CodexAccountSwitcher.UiChecks -c Release
       - name: Package self-contained EXE
         shell: pwsh
         run: ./scripts/package-windows.ps1

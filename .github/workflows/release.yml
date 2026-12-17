@@ -46,17 +46,21 @@ jobs:
 
   macos:
     needs: validate
-    runs-on: macos-26
+    runs-on: macos-15
     env:
       SWIFT_BUILD_ARCH: universal
       RELEASE_VERSION: ${{ needs.validate.outputs.version }}
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Validate release toolchain
+      - name: Select and validate release toolchain
         run: |
           set -euo pipefail
           test "$(uname -m)" = "arm64"
+          selected_xcode=$(find /Applications -maxdepth 1 -type d ! -type l -name 'Xcode_26*.app' -print | sort -V | tail -n 1)
+          test -n "$selected_xcode"
+          sudo xcode-select -s "$selected_xcode/Contents/Developer"
+          xcode-select -p
           swift --version
 
       - name: Install fish for login-shell regression tests
