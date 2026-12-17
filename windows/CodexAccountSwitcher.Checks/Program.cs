@@ -73,9 +73,10 @@ if (string.IsNullOrEmpty(host) || !File.Exists(host)) {
 var root = Path.Combine(Path.GetTempPath(), "switcher-host-check-" + Guid.NewGuid());
 var data = Path.Combine(root, "data");
 var active = Path.Combine(root, "active");
+var antigravity = Path.Combine(root, "antigravity");
 Directory.CreateDirectory(active);
 try {
-    await using (var client = new CoreClient(Path.GetFullPath(host), data, active)) {
+    await using (var client = new CoreClient(Path.GetFullPath(host), data, active, antigravity)) {
         await client.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(30));
         await CheckSupport.UntilAsync(() => client.State.Strings?.ContainsKey("manage") == true, timeoutSeconds: 5);
         CheckSupport.Require(client.State.Accounts.Length == 0, "Isolated startup should have no accounts.");
@@ -94,7 +95,7 @@ try {
         CheckSupport.Require(acl.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count == 1,
             "Shared-core files must grant only the current user access.");
     }
-    await using (var second = new CoreClient(Path.GetFullPath(host), data, active)) {
+    await using (var second = new CoreClient(Path.GetFullPath(host), data, active, antigravity)) {
         await second.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(30));
         await CheckSupport.UntilAsync(() => second.State.Settings.Language == "simplifiedChinese", timeoutSeconds: 5);
         CheckSupport.Require(second.State.Settings.ShowsFiveHourUsage, "Settings must survive a host restart.");

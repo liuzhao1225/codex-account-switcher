@@ -8,4 +8,9 @@ uint32_t switcher_atomic_write(const char *utf8_path, const void *bytes, size_t 
 uint32_t switcher_check_path(const char *utf8_path);
 // Remove a directory tree using extended-length Windows paths, rejecting reparse points.
 uint32_t switcher_remove_directory(const char *utf8_path);
+// Windows Credential Manager primitives for Antigravity CLI compatibility (zalando/go-keyring).
+uint32_t switcher_cred_read(const char *utf8_target, uint8_t **out_bytes, size_t *out_len);
+uint32_t switcher_cred_write(const char *utf8_target, const char *utf8_user, const void *bytes, size_t count);
+uint32_t switcher_cred_delete(const char *utf8_target);
+void switcher_free_bytes(void *ptr);
 #endif

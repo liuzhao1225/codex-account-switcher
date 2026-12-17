@@ -2,6 +2,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <wincred.h>
 #include <sddl.h>
 #include <aclapi.h>
 #include <objbase.h>
@@ -276,9 +277,76 @@ uint32_t switcher_atomic_write(const char *utf8_path, const void *bytes, size_t 
     if (temporary) { if (error) DeleteFileW(temporary); free(temporary); }
     free(path); return error;
 }
+
+uint32_t switcher_cred_read(const char *utf8_target, uint8_t **out_bytes, size_t *out_len) {
+    if (!utf8_target || !out_bytes || !out_len) return ERROR_INVALID_PARAMETER;
+    *out_bytes = NULL;
+    *out_len = 0;
+    wchar_t *target = wide_path(utf8_target);
+    if (!target) return GetLastError();
+    PCREDENTIALW cred = NULL;
+    DWORD error = ERROR_SUCCESS;
+    if (!CredReadW(target, CRED_TYPE_GENERIC, 0, &cred)) {
+        error = GetLastError();
+    } else {
+        size_t len = (size_t)cred->CredentialBlobSize;
+        uint8_t *copy = len > 0 ? (uint8_t *)malloc(len) : (uint8_t *)malloc(1);
+        if (!copy) {
+            error = ERROR_OUTOFMEMORY;
+        } else {
+            if (len > 0 && cred->CredentialBlob) {
+                memcpy(copy, cred->CredentialBlob, len);
+            }
+            *out_bytes = copy;
+            *out_len = len;
+        }
+        CredFree(cred);
+    }
+    free(target);
+    return error;
+}
+
+uint32_t switcher_cred_write(const char *utf8_target, const char *utf8_user, const void *bytes, size_t count) {
+    if (!utf8_target || !utf8_user || (!bytes && count > 0) || count > CRED_MAX_CREDENTIAL_BLOB_SIZE) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    wchar_t *target = wide_path(utf8_target);
+    if (!target) return GetLastError();
+    wchar_t *user = wide_path(utf8_user);
+    if (!user) { DWORD error = GetLastError(); free(target); return error; }
+    CREDENTIALW cred;
+    ZeroMemory(&cred, sizeof(cred));
+    cred.Type = CRED_TYPE_GENERIC;
+    cred.TargetName = target;
+    cred.UserName = user;
+    cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    cred.CredentialBlobSize = (DWORD)count;
+    cred.CredentialBlob = (LPBYTE)bytes;
+    DWORD error = CredWriteW(&cred, 0) ? ERROR_SUCCESS : GetLastError();
+    free(user);
+    free(target);
+    return error;
+}
+
+uint32_t switcher_cred_delete(const char *utf8_target) {
+    if (!utf8_target) return ERROR_INVALID_PARAMETER;
+    wchar_t *target = wide_path(utf8_target);
+    if (!target) return GetLastError();
+    DWORD error = CredDeleteW(target, CRED_TYPE_GENERIC, 0) ? ERROR_SUCCESS : GetLastError();
+    free(target);
+    return error;
+}
+
+void switcher_free_bytes(void *ptr) {
+    free(ptr);
+}
 #else
 uint32_t switcher_restrict_path(const char *path, int directory) { (void)path; (void)directory; return 0; }
 uint32_t switcher_atomic_write(const char *path, const void *bytes, size_t count, int durable) { (void)path; (void)bytes; (void)count; (void)durable; return 0; }
 uint32_t switcher_check_path(const char *path) { (void)path; return 0; }
 uint32_t switcher_remove_directory(const char *path) { (void)path; return 0; }
+uint32_t switcher_cred_read(const char *target, uint8_t **out_bytes, size_t *out_len) { (void)target; if (out_bytes) *out_bytes = NULL; if (out_len) *out_len = 0; return 0; }
+uint32_t switcher_cred_write(const char *target, const char *user, const void *bytes, size_t count) { (void)target; (void)user; (void)bytes; (void)count; return 0; }
+uint32_t switcher_cred_delete(const char *target) { (void)target; return 0; }
+void switcher_free_bytes(void *ptr) { (void)ptr; }
 #endif

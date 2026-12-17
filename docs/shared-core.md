@@ -2,7 +2,7 @@
 
 ## Boundaries
 
-- `SwitcherCore` owns account models, `SwitcherVersion.current`, persisted settings, localization (`L10n`), registry/credential sync (`AccountStore`), Codex JSON-RPC (`CodexClient`), live subscription queries (`LiveSubscriptionClient`), pre-expiry reset consumption (`AutoReset`), and the ordered switch sequence (`SwitchService`).
+- `SwitcherCore` owns account models (`codex` and `antigravity`), `SwitcherVersion.current`, persisted settings, localization (`L10n`), registry/credential sync (`AccountStore` & `SystemAntigravityActiveCredentialStore`), Codex JSON-RPC (`CodexClient`), Antigravity CLI login/usage (`AntigravityClient`), live subscription queries (`LiveSubscriptionClient`), pre-expiry reset consumption (`AutoReset`), and the ordered switch sequence (`SwitchService`).
 - macOS (`Sources/CodexAccountSwitcher`) observes `AccountController` via `AppModel` (`onWillChange` for SwiftUI `ObservableObject` updates and `onSettledChange` for Sparkle install deferral).
 - Windows (`windows/CodexAccountSwitcher`) runs `SwitcherHost.exe` as a private child process over stdio JSON lines:
   - `AccountController` batches internal state mutations (`withBatchedUpdates`) so `SwitcherHost` emits one settled `AccountSnapshot` per logical state transition.

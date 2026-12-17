@@ -198,7 +198,8 @@ public partial class App : Application
         if (client == null || tray == null) return;
         var percent = ActiveTrayPercent();
         RefreshTrayIcon(percent);
-        var active = client.State.Accounts.FirstOrDefault(row => row.Profile.Id == client.State.ActiveAccountID);
+        var active = client.State.Accounts.FirstOrDefault(row => row.Profile.Id == client.State.ActiveAccountID)
+            ?? client.State.Accounts.FirstOrDefault(row => row.Profile.Id == client.State.ActiveAntigravityAccountID);
         var windowSuffix = percent != null && client.State.ActiveUsageWindow is "fiveHour" or "weekly"
             ? " (" + client.State.Text(client.State.ActiveUsageWindow == "fiveHour" ? "five_hour" : "weekly") + ")"
             : "";
@@ -276,7 +277,7 @@ public partial class App : Application
         try {
             Directory.CreateDirectory(Path.Combine(root, "active"));
             var host = HostRuntime.Resolve(Assembly.GetExecutingAssembly());
-            await using var core = new CoreClient(host, Path.Combine(root, "data"), Path.Combine(root, "active"));
+            await using var core = new CoreClient(host, Path.Combine(root, "data"), Path.Combine(root, "active"), Path.Combine(root, "antigravity"));
             await core.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(30));
             await core.CommandAsync("fiveHour", value: true).WaitAsync(TimeSpan.FromSeconds(10));
             if (!File.Exists(Path.Combine(root, "data", "settings.json"))) throw new IOException("Shared settings were not persisted.");

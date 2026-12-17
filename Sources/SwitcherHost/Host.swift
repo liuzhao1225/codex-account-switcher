@@ -6,6 +6,7 @@ private struct Request: Decodable, Sendable {
     let command: String
     var accountID: UUID?
     var targetAccountID: UUID?
+    var provider: String?
     var note: String?
     var lowUsageThreshold: Int?
     var value: Bool?
@@ -119,7 +120,8 @@ final class Host {
             guard controller == nil else { throw HostError.message("Already initialized.") }
             let store = AccountStore(
                 baseURL: environment["CODEX_SWITCHER_DATA_HOME"].map { URL(fileURLWithPath: $0) },
-                activeHomeURL: environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
+                activeHomeURL: environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) },
+                antigravityStore: SystemAntigravityActiveCredentialStore.resolved(environment: environment)
             )
             let codex = CodexClient(openBrowser: { [self] url in
                 guard CodexClient.isSafeSignInURL(url) else {
@@ -127,11 +129,13 @@ final class Host {
                 }
                 try await platform("openBrowser", url: url)
             })
+            let antigravity = AntigravityClient(environment: environment)
             let model = AccountController(
                 store: store,
                 codex: codex,
                 switchService: SwitchService(desktop: DesktopAdapter(host: self), store: store, codex: CredentialIdentity()),
-                subscriptionClient: LiveSubscriptionClient()
+                subscriptionClient: LiveSubscriptionClient(),
+                antigravity: antigravity
             )
             controller = model
             await model.start()
@@ -147,7 +151,17 @@ final class Host {
         guard let model = controller else { throw HostError.message("Initialize the host first.") }
         switch request.command {
         case "refresh": model.refreshWeeklyUsage()
-        case "add": model.addAccount()
+        case "add":
+            let provider: AccountProvider
+            if let raw = request.provider {
+                guard let parsed = AccountProvider(rawValue: raw) else {
+                    throw HostError.message("Invalid provider.")
+                }
+                provider = parsed
+            } else {
+                provider = .codex
+            }
+            model.addAccount(provider: provider)
         case "cancelAdd": model.cancelAddingAccount()
         case "register": await model.registerCurrentAccount()
         case "switch":

@@ -18,11 +18,22 @@ public protocol AccountStoring: Sendable {
     func commitActiveAccountID(_ id: UUID) async throws
 }
 
-public actor AccountStore: AccountStoring {
+public protocol AntigravityAccountStoring: Sendable {
+    func activeAntigravityCredentialExists() async -> Bool
+    func readActiveAntigravityIdentity() async throws -> AccountIdentity
+    func saveCurrentAntigravityCredential() async throws
+    func activateTargetAntigravityCredential(id: UUID) async throws
+    func restoreActiveAntigravityCredential(id: UUID) async throws
+    func clearActiveAntigravityCredential() async throws
+    func commitActiveAccountID(_ id: UUID, for provider: AccountProvider) async throws
+}
+
+public actor AccountStore: AccountStoring, AntigravityAccountStoring {
     public let baseURL: URL
     public let activeHomeURL: URL
 
     private let fileManager: FileManager
+    private let antigravityStore: any AntigravityActiveCredentialStore
     private let legacyBaseURL: URL?
     private let accountsURL: URL
     private let settingsURL: URL
@@ -44,6 +55,7 @@ public actor AccountStore: AccountStoring {
         baseURL: URL? = nil,
         legacyBaseURL: URL? = nil,
         activeHomeURL: URL? = nil,
+        antigravityStore: (any AntigravityActiveCredentialStore)? = nil,
         fileManager: FileManager = .default
     ) {
         self.fileManager = fileManager
@@ -73,6 +85,18 @@ public actor AccountStore: AccountStoring {
         let resolvedActive = activeHomeURL
             ?? ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
             ?? fileManager.homeDirectoryForCurrentUser.appending(path: ".codex", directoryHint: .isDirectory)
+        if let antigravityStore {
+            self.antigravityStore = antigravityStore
+        } else if baseURL == nil && activeHomeURL == nil {
+            self.antigravityStore = SystemAntigravityActiveCredentialStore.resolved(fileManager: fileManager)
+        } else {
+            // Isolated custom-path stores (such as unit tests) must never touch the host OS keyring by default.
+            self.antigravityStore = FileOnlyAntigravityCredentialStore(
+                tokenFileURL: resolvedBase
+                    .appending(path: ".antigravity-isolated", directoryHint: .isDirectory)
+                    .appending(path: AntigravityCredential.tokenFileName)
+            )
+        }
         self.baseURL = resolvedBase
         self.activeHomeURL = resolvedActive
         self.accountsURL = resolvedBase.appending(path: "accounts.json")
@@ -149,13 +173,25 @@ public actor AccountStore: AccountStoring {
         var changed = false
         for index in loaded.accounts.indices where loaded.accounts[index].accountID == nil {
             let profile = loaded.accounts[index]
-            if let identity = try CredentialIdentity.read(from: profileHome(id: profile.id)) {
-                if let expected = profile.email, let actual = identity.email,
-                   expected.caseInsensitiveCompare(actual) != .orderedSame {
-                    throw AccountStoreError.activeCredentialMismatch
+            switch profile.provider {
+            case .codex:
+                if let identity = try CredentialIdentity.read(from: profileHome(id: profile.id)) {
+                    if let expected = profile.email, let actual = identity.email,
+                       expected.caseInsensitiveCompare(actual) != .orderedSame {
+                        throw AccountStoreError.activeCredentialMismatch
+                    }
+                    loaded.accounts[index].accountID = identity.accountID
+                    changed = true
                 }
-                loaded.accounts[index].accountID = identity.accountID
-                changed = true
+            case .antigravity:
+                let tokenPath = profileAntigravityTokenURL(id: profile.id)
+                if fileManager.fileExists(atPath: tokenPath.path) {
+                    let credential = try AntigravityCredential.decode(
+                        readChecked(tokenPath, maxBytes: AntigravityCredential.maximumCredentialBytes)
+                    )
+                    loaded.accounts[index].accountID = credential.identity.accountID
+                    changed = true
+                }
             }
         }
         if changed { try saveRegistry(loaded) }
@@ -344,6 +380,17 @@ public actor AccountStore: AccountStoring {
         return url
     }
 
+    private func profileAntigravityTokenURL(id: UUID) -> URL {
+        profileHome(id: id).appending(path: AntigravityCredential.tokenFileName)
+    }
+
+    private func profileCredentialURL(for profile: AccountProfile) -> URL {
+        switch profile.provider {
+        case .codex: profileAuthURL(id: profile.id)
+        case .antigravity: profileAntigravityTokenURL(id: profile.id)
+        }
+    }
+
     func profileHomes(for ids: [UUID]) -> [UUID: URL] {
         var result: [UUID: URL] = [:]
         result.reserveCapacity(ids.count)
@@ -368,7 +415,7 @@ public actor AccountStore: AccountStoring {
         credentials.reserveCapacity(profiles.count)
         var snapshots: [UUID: SubscriptionSnapshot] = [:]
         snapshots.reserveCapacity(profiles.count)
-        for profile in profiles {
+        for profile in profiles where profile.provider == .codex {
             let isActive = profile.id == activeAccountID
             do {
                 let (parsed, bytes) = try readVerifiedSubscriptionCredential(
@@ -410,7 +457,7 @@ public actor AccountStore: AccountStoring {
         let activeParsed: ParsedCredential? = activeAccountID == nil ? nil : try? ParsedCredential.decode(
             readChecked(activeAuthURL, maxBytes: ParsedCredential.maximumCredentialBytes)
         )
-        for profile in profiles {
+        for profile in profiles where profile.provider == .codex {
             let saved = decodeSubscriptionSnapshot(at: profileAuthURL(id: profile.id), for: profile)
             let current = profile.id == activeAccountID
                 ? activeParsed?.subscriptionSnapshot(expectedAccountID: profile.accountID, expectedEmail: profile.email)
@@ -489,13 +536,13 @@ public actor AccountStore: AccountStoring {
     }
 
     public func addProfile(_ profile: AccountProfile) throws {
-        let authURL = profileHome(id: profile.id).appending(path: "auth.json")
-        guard fileManager.fileExists(atPath: authURL.path) else {
+        let credentialURL = profileCredentialURL(for: profile)
+        guard fileManager.fileExists(atPath: credentialURL.path) else {
             throw AccountStoreError.targetCredentialMissing
         }
-        try restrictPermissions(authURL, directory: false)
+        try restrictPermissions(credentialURL, directory: false)
         var current = try loadRegistry()
-        let identity = AccountIdentity(accountID: profile.accountID, email: profile.email)
+        let identity = AccountIdentity(provider: profile.provider, accountID: profile.accountID, email: profile.email)
         guard !current.accounts.contains(where: { identity.matches($0) }) else {
             throw AccountStoreError.duplicateAccount
         }
@@ -566,9 +613,105 @@ public actor AccountStore: AccountStoring {
         }
     }
 
+    public func activeAntigravityCredentialExists() -> Bool {
+        (try? antigravityStore.readActiveCredential()) != nil
+    }
+
+    public func readActiveAntigravityIdentity() throws -> AccountIdentity {
+        guard let bytes = try antigravityStore.readActiveCredential() else {
+            throw AntigravityClientError.invalidCredential
+        }
+        return try AntigravityCredential.decode(bytes).identity
+    }
+
+    public func syncActiveAntigravityCredential() throws -> AccountRegistry {
+        let current = try loadRegistry()
+        guard let bytes = try antigravityStore.readActiveCredential() else {
+            if current.activeAntigravityAccountID != nil {
+                var updated = current
+                updated.activeAntigravityAccountID = nil
+                try saveRegistry(updated)
+                return updated
+            }
+            return current
+        }
+        let credential = try AntigravityCredential.decode(bytes)
+        let identity = credential.identity
+        if let existing = current.accounts.first(where: { identity.matches($0) }) {
+            let destination = profileAntigravityTokenURL(id: existing.id)
+            if !fileManager.fileExists(atPath: destination.path) || (try? readChecked(destination)) != bytes {
+                try secureAtomicWrite(bytes, to: destination)
+            }
+            if current.activeAntigravityAccountID != existing.id {
+                try commitActiveAccountID(existing.id, for: .antigravity)
+            }
+        } else {
+            let candidate = AccountProfile(
+                id: UUID(),
+                provider: .antigravity,
+                displayName: identity.suggestedDisplayName,
+                email: identity.email,
+                accountID: identity.accountID,
+                createdAt: Date(),
+                lastUsedAt: Date()
+            )
+            let home = try createProfileDirectory(id: candidate.id)
+            try secureAtomicWrite(bytes, to: home.appending(path: AntigravityCredential.tokenFileName))
+            var updated = try loadRegistry()
+            updated.accounts.append(candidate)
+            updated.activeAntigravityAccountID = candidate.id
+            try saveRegistry(updated)
+        }
+        return try loadRegistry()
+    }
+
+    public func saveCurrentAntigravityCredential() throws {
+        let current = try loadRegistry()
+        guard let activeID = current.activeAntigravityAccountID,
+              let activeProfile = current.accounts.first(where: { $0.id == activeID && $0.provider == .antigravity })
+        else {
+            throw AccountStoreError.activeProfileMissing
+        }
+        guard let bytes = try antigravityStore.readActiveCredential() else {
+            throw AntigravityClientError.invalidCredential
+        }
+        let credential = try AntigravityCredential.decode(bytes)
+        guard credential.identity.matches(activeProfile) else {
+            throw AccountStoreError.activeCredentialMismatch
+        }
+        let destination = profileAntigravityTokenURL(id: activeID)
+        if fileManager.fileExists(atPath: destination.path), (try? readChecked(destination)) == bytes {
+            return
+        }
+        try secureAtomicWrite(bytes, to: destination)
+    }
+
+    public func activateTargetAntigravityCredential(id: UUID) throws {
+        let target = try profile(id: id)
+        guard target.provider == .antigravity else { throw AccountStoreError.profileNotFound }
+        let source = profileAntigravityTokenURL(id: id)
+        guard fileManager.fileExists(atPath: source.path) else {
+            throw AccountStoreError.targetCredentialMissing
+        }
+        let bytes = try readChecked(source, maxBytes: AntigravityCredential.maximumCredentialBytes)
+        let credential = try AntigravityCredential.decode(bytes)
+        guard credential.identity.matches(target) else {
+            throw AccountStoreError.activeCredentialMismatch
+        }
+        try antigravityStore.writeActiveCredential(bytes)
+    }
+
+    public func restoreActiveAntigravityCredential(id: UUID) throws {
+        try activateTargetAntigravityCredential(id: id)
+    }
+
+    public func clearActiveAntigravityCredential() throws {
+        try antigravityStore.clearActiveCredential()
+    }
+
     public func removeAccount(id: UUID) throws {
         var current = try loadRegistry()
-        guard current.activeAccountID != id else {
+        guard current.activeAccountID != id, current.activeAntigravityAccountID != id else {
             throw AccountStoreError.cannotRemoveActiveAccount
         }
         guard current.accounts.contains(where: { $0.id == id }) else {
@@ -626,6 +769,9 @@ public actor AccountStore: AccountStoring {
         guard let source = current.accounts.firstIndex(where: { $0.id == id }),
               let destination = current.accounts.firstIndex(where: { $0.id == targetID }) else {
             throw AccountStoreError.profileNotFound
+        }
+        guard current.accounts[source].provider == current.accounts[destination].provider else {
+            return current
         }
         guard source != destination else { return current }
         let profile = current.accounts.remove(at: source)
@@ -685,11 +831,16 @@ public actor AccountStore: AccountStoring {
     }
 
     public func commitActiveAccountID(_ id: UUID) throws {
+        let target = try profile(id: id)
+        try commitActiveAccountID(id, for: target.provider)
+    }
+
+    public func commitActiveAccountID(_ id: UUID, for provider: AccountProvider) throws {
         var current = try loadRegistry()
-        guard let index = current.accounts.firstIndex(where: { $0.id == id }) else {
+        guard let index = current.accounts.firstIndex(where: { $0.id == id && $0.provider == provider }) else {
             throw AccountStoreError.profileNotFound
         }
-        current.activeAccountID = id
+        current.setActiveAccountID(id, for: provider)
         current.accounts[index].lastUsedAt = Date()
         try saveRegistry(current)
     }
@@ -737,20 +888,17 @@ public actor AccountStore: AccountStoring {
     }
 
     private func checkPath(_ path: URL) throws {
-        #if os(Windows)
-        let error = switcher_check_path(path.path)
-        guard error == 0 else { throw windowsError(error) }
-        #endif
+        try SecureFileWriter.checkPath(path)
     }
 
     private func readChecked(_ path: URL, maxBytes: Int? = nil) throws -> Data {
         try checkPath(path)
         #if canImport(Darwin)
         let fd = Darwin.open(path.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { throw currentPOSIXError() }
+        guard fd >= 0 else { throw SecureFileWriter.currentPOSIXError() }
         defer { _ = Darwin.close(fd) }
         var st = stat()
-        guard Darwin.fstat(fd, &st) == 0 else { throw currentPOSIXError() }
+        guard Darwin.fstat(fd, &st) == 0 else { throw SecureFileWriter.currentPOSIXError() }
         let fileType = st.st_mode & S_IFMT
         if fileType == S_IFDIR { throw POSIXError(.EISDIR) }
         guard fileType == S_IFREG else { throw POSIXError(.EINVAL) }
@@ -773,7 +921,7 @@ public actor AccountStore: AccountStoring {
                     } else if n == 0 {
                         break
                     } else if errno != EINTR {
-                        throw currentPOSIXError()
+                        throw SecureFileWriter.currentPOSIXError()
                     }
                 }
             }
@@ -797,7 +945,7 @@ public actor AccountStore: AccountStoring {
                 } else if n == 0 {
                     break
                 } else if errno != EINTR {
-                    throw currentPOSIXError()
+                    throw SecureFileWriter.currentPOSIXError()
                 }
             }
         }
@@ -820,78 +968,19 @@ public actor AccountStore: AccountStoring {
     private func removeProfileDirectory(_ path: URL) throws {
         #if os(Windows)
         let error = switcher_remove_directory(path.path)
-        guard error == 0 else { throw windowsError(error) }
+        guard error == 0 else { throw SecureFileWriter.windowsError(error) }
         #else
         try fileManager.removeItem(at: path)
         #endif
     }
 
     private func secureAtomicWrite(_ bytes: Data, to destination: URL, durable: Bool = true) throws {
-        #if os(Windows)
-        let error = bytes.withUnsafeBytes { buffer in
-            switcher_atomic_write(destination.path, buffer.baseAddress, buffer.count, durable ? 1 : 0)
-        }
-        guard error == 0 else { throw windowsError(error) }
-        #else
-        let temporary = destination
-            .deletingLastPathComponent()
-            .appending(path: "\(destination.lastPathComponent).switcher-\(UUID().uuidString).tmp")
-        let descriptor = Darwin.open(
-            temporary.path,
-            O_WRONLY | O_CREAT | O_EXCL,
-            S_IRUSR | S_IWUSR
-        )
-        guard descriptor >= 0 else { throw currentPOSIXError() }
-
-        do {
-            try bytes.withUnsafeBytes { rawBuffer in
-                guard let baseAddress = rawBuffer.baseAddress else { return }
-                var offset = 0
-                while offset < rawBuffer.count {
-                    let count = Darwin.write(
-                        descriptor,
-                        baseAddress.advanced(by: offset),
-                        rawBuffer.count - offset
-                    )
-                    guard count > 0 else { throw currentPOSIXError() }
-                    offset += count
-                }
-            }
-            if durable && Darwin.fsync(descriptor) != 0 { throw currentPOSIXError() }
-        } catch {
-            _ = Darwin.close(descriptor)
-            try? fileManager.removeItem(at: temporary)
-            throw error
-        }
-
-        if Darwin.close(descriptor) != 0 || Darwin.rename(temporary.path, destination.path) != 0 {
-            let error = currentPOSIXError()
-            try? fileManager.removeItem(at: temporary)
-            throw error
-        }
-        #endif
+        try SecureFileWriter.writePrivate(bytes, to: destination, durable: durable, fileManager: fileManager)
     }
 
     private func restrictPermissions(_ path: URL, directory: Bool) throws {
-        #if os(Windows)
-        let error = switcher_restrict_path(path.path, directory ? 1 : 0)
-        guard error == 0 else { throw windowsError(error) }
-        #else
-        try fileManager.setAttributes([.posixPermissions: directory ? 0o700 : 0o600], ofItemAtPath: path.path)
-        #endif
+        try SecureFileWriter.restrictPermissions(path, directory: directory, fileManager: fileManager)
     }
-
-    #if os(Windows)
-    private func windowsError(_ code: UInt32) -> NSError {
-        NSError(domain: "CodexAccountSwitcher.Windows", code: Int(code), userInfo: [
-            NSLocalizedDescriptionKey: "Windows could not access private account storage (error \(code)).",
-        ])
-    }
-    #else
-    private func currentPOSIXError() -> POSIXError {
-        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-    }
-    #endif
 
     private func writeJSON<T: Encodable>(_ value: T, to destination: URL) throws {
         let bytes = try Self.encoder.encode(value)

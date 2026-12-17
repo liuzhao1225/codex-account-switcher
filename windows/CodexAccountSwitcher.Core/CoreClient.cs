@@ -19,6 +19,7 @@ public sealed class CoreClient : IAccountClient, IAsyncDisposable
         [property: JsonPropertyName("command")] string Command,
         [property: JsonPropertyName("accountID")] Guid? AccountID = null,
         [property: JsonPropertyName("targetAccountID")] Guid? TargetAccountID = null,
+        [property: JsonPropertyName("provider")] string? Provider = null,
         [property: JsonPropertyName("note")] string? Note = null,
         [property: JsonPropertyName("lowUsageThreshold")] int? LowUsageThreshold = null,
         [property: JsonPropertyName("value")] bool? Value = null,
@@ -38,7 +39,7 @@ public sealed class CoreClient : IAccountClient, IAsyncDisposable
     public event Action? Changed;
     public event Action<string, string>? LowUsage;
 
-    public CoreClient(string hostPath, string dataPath, string? activeHome = null)
+    public CoreClient(string hostPath, string dataPath, string? activeHome = null, string? antigravityHome = null)
     {
         context = SynchronizationContext.Current ?? new SynchronizationContext();
         var start = new ProcessStartInfo(hostPath) {
@@ -49,6 +50,7 @@ public sealed class CoreClient : IAccountClient, IAsyncDisposable
         };
         start.Environment["CODEX_SWITCHER_DATA_HOME"] = dataPath;
         if (activeHome != null) start.Environment["CODEX_HOME"] = activeHome;
+        if (antigravityHome != null) start.Environment["ANTIGRAVITY_HOME"] = antigravityHome;
         start.Environment["PATH"] = Path.GetDirectoryName(hostPath) + ";" + Environment.GetEnvironmentVariable("PATH");
         process = Process.Start(start) ?? throw new IOException("The shared account core could not start.");
         stderr = Task.Run(async () => {
@@ -60,8 +62,8 @@ public sealed class CoreClient : IAccountClient, IAsyncDisposable
 
     public Task InitializeAsync() => SendAsync(id => new HostCommand(id, "initialize"));
     public Task CommandAsync(string command, Guid? accountID = null, bool? value = null, string? language = null,
-        Guid? targetAccountID = null)
-        => SendAsync(id => new HostCommand(id, command, AccountID: accountID, TargetAccountID: targetAccountID, Value: value, Language: language));
+        Guid? targetAccountID = null, string? provider = null)
+        => SendAsync(id => new HostCommand(id, command, AccountID: accountID, TargetAccountID: targetAccountID, Provider: provider, Value: value, Language: language));
 
     public Task SetAccountNoteAsync(Guid accountID, string note)
         => SendAsync(id => new HostCommand(id, "setAccountNote", AccountID: accountID, Note: note));

@@ -64,7 +64,8 @@ struct ManageAccountsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
             } else {
-                CappedScrollList(items: model.accounts, limit: 6) { items in
+                let orderedAccounts = model.codexAccounts + model.antigravityAccounts
+                CappedScrollList(items: orderedAccounts, limit: 6) { items in
                     managedRows(items)
                 }
             }
@@ -72,32 +73,8 @@ struct ManageAccountsView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 3) {
-                Button {
-                    if model.isAddingAccount {
-                        model.cancelAddingAccount()
-                    } else {
-                        model.addAccount()
-                    }
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: model.isAddingAccount ? "xmark" : "plus")
-                            .frame(width: 14)
-                        Text(model.text(model.isAddingAccount ? "cancel_add_account" : "add_account"))
-                            .fixedSize()
-                        Spacer(minLength: 4)
-                        signInHint
-                        if model.isAddingAccount {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 8)
-                    .frame(height: 30)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.isMutating && !model.isAddingAccount)
+                addAccountButton(for: .codex)
+                addAccountButton(for: .antigravity)
 
                 Button {
                     Task { await model.registerCurrentAccount() }
@@ -120,17 +97,86 @@ struct ManageAccountsView: View {
         }
     }
 
+    private func addAccountButton(for provider: AccountProvider) -> some View {
+        let isPending = model.isAddingAccount && (model.addingProvider ?? .codex) == provider
+        let otherAdding = model.isAddingAccount && !isPending
+        let labelKey: String = switch (provider, isPending) {
+        case (.codex, false): "add_account"
+        case (.codex, true): "cancel_add_account"
+        case (.antigravity, false): "add_antigravity_account"
+        case (.antigravity, true): "cancel_add_antigravity_account"
+        }
+        return Button {
+            if isPending {
+                model.cancelAddingAccount()
+            } else {
+                model.addAccount(provider: provider)
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: isPending ? "xmark" : "plus")
+                    .frame(width: 14)
+                Text(model.text(labelKey))
+                    .fixedSize()
+                Spacer(minLength: 4)
+                signInHint(for: provider, isPending: isPending)
+                if isPending {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled((model.isMutating && !isPending) || otherAdding)
+    }
+
     private func managedRows(_ accounts: [AccountProfile]) -> some View {
-        VStack(spacing: 2) {
-            ForEach(accounts) { account in
-                managedAccountRow(account)
+        let codexItems = accounts.filter { $0.provider == .codex }
+        let antigravityItems = accounts.filter { $0.provider == .antigravity }
+        let showGroupHeaders = !model.antigravityAccounts.isEmpty
+        return VStack(alignment: .leading, spacing: 2) {
+            if !codexItems.isEmpty {
+                if showGroupHeaders {
+                    groupHeader(model.text("provider_codex"))
+                }
+                ForEach(codexItems) { account in
+                    managedAccountRow(account, canReorder: model.codexAccounts.count > 1)
+                }
+            }
+            if !antigravityItems.isEmpty {
+                if !codexItems.isEmpty {
+                    Divider()
+                        .padding(.vertical, 3)
+                }
+                if showGroupHeaders {
+                    groupHeader(model.text("provider_antigravity"))
+                }
+                ForEach(antigravityItems) { account in
+                    managedAccountRow(account, canReorder: model.antigravityAccounts.count > 1)
+                }
             }
         }
         .padding(5)
     }
 
-    private var signInHint: some View {
-        let hint = model.text(model.isAddingAccount ? "sign_in_pending_hint" : "sign_in_hint")
+    private func groupHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.top, 4)
+            .padding(.bottom, 2)
+    }
+
+    private func signInHint(for provider: AccountProvider, isPending: Bool) -> some View {
+        let key = isPending
+            ? "sign_in_pending_hint"
+            : (provider == .antigravity ? "antigravity_sign_in_hint" : "sign_in_hint")
+        let hint = model.text(key)
         return Text(hint)
             .font(.system(size: 10.5))
             .foregroundStyle(.secondary)
@@ -200,10 +246,10 @@ struct ManageAccountsView: View {
         .padding(14)
     }
 
-    private func managedAccountRow(_ account: AccountProfile) -> some View {
+    private func managedAccountRow(_ account: AccountProfile, canReorder: Bool) -> some View {
         let title = account.preferredTitle
         return HStack(spacing: 9) {
-            if model.accounts.count > 1 {
+            if canReorder {
                 Image(systemName: "line.3.horizontal")
                     .foregroundStyle(.secondary)
                     .frame(width: 20, height: 28)
@@ -249,7 +295,7 @@ struct ManageAccountsView: View {
             .accessibilityLabel(model.text("edit_account_note"))
             .disabled(model.isMutating || model.isAddingAccount)
 
-            if account.id == model.activeAccountID {
+            if model.isActive(account) {
                 Text(model.text("active"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
@@ -274,7 +320,8 @@ struct ManageAccountsView: View {
             guard !model.isMutating, !model.isAddingAccount,
                   let raw = items.first, let sourceID = UUID(uuidString: raw),
                   sourceID != account.id,
-                  model.accounts.contains(where: { $0.id == sourceID }) else { return false }
+                  let source = model.accounts.first(where: { $0.id == sourceID }),
+                  source.provider == account.provider else { return false }
             Task { await model.moveAccount(id: sourceID, to: account.id) }
             return true
         }

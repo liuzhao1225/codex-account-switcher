@@ -50,6 +50,7 @@ struct MenuBarPopover: View {
             }
         }
         .frame(width: 400)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             page = model.isAddingAccount ? .manageAccounts : .accounts
             accountListMaxHeight = Self.accountListMaxHeight(
@@ -64,7 +65,7 @@ struct MenuBarPopover: View {
 
     private var accountPage: some View {
         VStack(spacing: 0) {
-            if !model.activeIdentityConfirmed {
+            if !model.activeIdentityConfirmed || !model.antigravityActiveIdentityConfirmed {
                 HStack(spacing: 8) {
                     Text(model.text("active_unconfirmed"))
                         .lineLimit(1)
@@ -88,9 +89,10 @@ struct MenuBarPopover: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 28)
             } else {
+                let orderedAccounts = model.codexAccounts + model.antigravityAccounts
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     CappedScrollList(
-                        items: model.accounts,
+                        items: orderedAccounts,
                         limit: model.settings.popoverAccountRows.rawValue,
                         maxHeight: accountListMaxHeight
                     ) { items in
@@ -155,32 +157,65 @@ struct MenuBarPopover: View {
     }
 
     private func accountList(_ accounts: [AccountProfile], now: Date) -> some View {
-        VStack(spacing: 8) {
-            ForEach(accounts) { account in
-                Button {
-                    if account.id == model.activeAccountID {
-                        NSApp.keyWindow?.close()
-                    } else {
-                        page = .confirmSwitch(account)
-                    }
-                } label: {
-                    AccountRow(
-                        account: account,
-                        usageState: model.usageStates[account.id] ?? .idle,
-                        subscription: model.subscriptionSnapshots[account.id],
-                        subscriptionState: model.subscriptionStates[account.id] ?? .idle,
-                        isActive: account.id == model.activeAccountID,
-                        language: model.settings.language,
-                        showsFiveHourUsage: model.settings.showsFiveHourUsage,
-                        now: now
-                    )
-                    .equatable()
+        let codexItems = accounts.filter { $0.provider == .codex }
+        let antigravityItems = accounts.filter { $0.provider == .antigravity }
+        let showGroupHeaders = !model.antigravityAccounts.isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            if !codexItems.isEmpty {
+                if showGroupHeaders {
+                    groupHeader(model.text("provider_codex"))
                 }
-                .buttonStyle(.plain)
-                .disabled(model.isMutating || updater.isInstalling)
+                ForEach(codexItems) { account in
+                    accountButton(account, now: now)
+                }
+            }
+            if !antigravityItems.isEmpty {
+                if !codexItems.isEmpty {
+                    Divider()
+                        .padding(.vertical, 2)
+                }
+                if showGroupHeaders {
+                    groupHeader(model.text("provider_antigravity"))
+                }
+                ForEach(antigravityItems) { account in
+                    accountButton(account, now: now)
+                }
             }
         }
         .padding(8)
+    }
+
+    private func groupHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.top, 2)
+    }
+
+    private func accountButton(_ account: AccountProfile, now: Date) -> some View {
+        let isActive = model.isActive(account)
+        return Button {
+            if isActive {
+                NSApp.keyWindow?.close()
+            } else {
+                page = .confirmSwitch(account)
+            }
+        } label: {
+            AccountRow(
+                account: account,
+                usageState: model.usageStates[account.id] ?? .idle,
+                subscription: model.subscriptionSnapshots[account.id],
+                subscriptionState: model.subscriptionStates[account.id] ?? .idle,
+                isActive: isActive,
+                language: model.settings.language,
+                showsFiveHourUsage: model.settings.showsFiveHourUsage,
+                now: now
+            )
+            .equatable()
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isMutating || updater.isInstalling)
     }
 }
 
@@ -214,7 +249,7 @@ private struct SwitchConfirmationPage: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
-                Text(model.text("switch_body"))
+                Text(model.text(account.provider == .antigravity ? "switch_antigravity_body" : "switch_body"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

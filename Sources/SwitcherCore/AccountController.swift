@@ -23,6 +23,14 @@ open class AccountController {
         willSet { if newValue != activeAccountID { prepareForMutation() } }
         didSet { if activeAccountID != oldValue { finishMutation() } }
     }
+    public private(set) var activeAntigravityAccountID: UUID? {
+        willSet { if newValue != activeAntigravityAccountID { prepareForMutation() } }
+        didSet { if activeAntigravityAccountID != oldValue { finishMutation() } }
+    }
+    public private(set) var addingProvider: AccountProvider? {
+        willSet { if newValue != addingProvider { prepareForMutation() } }
+        didSet { if addingProvider != oldValue { finishMutation() } }
+    }
     public private(set) var usageStates: [UUID: UsageViewState] = [:] {
         willSet { if newValue != usageStates { prepareForMutation() } }
         didSet { if usageStates != oldValue { finishMutation() } }
@@ -55,9 +63,14 @@ open class AccountController {
         willSet { if newValue != activeIdentityConfirmed { prepareForMutation() } }
         didSet { if activeIdentityConfirmed != oldValue { finishMutation() } }
     }
+    public private(set) var antigravityActiveIdentityConfirmed = true {
+        willSet { if newValue != antigravityActiveIdentityConfirmed { prepareForMutation() } }
+        didSet { if antigravityActiveIdentityConfirmed != oldValue { finishMutation() } }
+    }
 
     private let store: AccountStore
     private let codex: any AccountClient
+    private let antigravity: any AntigravityAccountClient
     private let subscriptionClient: (any SubscriptionClient)?
     private let switchService: any SwitchServicing
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
@@ -81,12 +94,33 @@ open class AccountController {
         store: AccountStore,
         codex: any AccountClient,
         switchService: any SwitchServicing,
-        subscriptionClient: (any SubscriptionClient)? = nil
+        subscriptionClient: (any SubscriptionClient)? = nil,
+        antigravity: any AntigravityAccountClient = AntigravityClient()
     ) {
         self.store = store
         self.codex = codex
         self.switchService = switchService
         self.subscriptionClient = subscriptionClient
+        self.antigravity = antigravity
+    }
+
+    public var codexAccounts: [AccountProfile] {
+        accounts.filter { $0.provider == .codex }
+    }
+
+    public var antigravityAccounts: [AccountProfile] {
+        accounts.filter { $0.provider == .antigravity }
+    }
+
+    public func activeAccountID(for provider: AccountProvider) -> UUID? {
+        switch provider {
+        case .codex: activeAccountID
+        case .antigravity: activeAntigravityAccountID
+        }
+    }
+
+    public func isActive(_ account: AccountProfile) -> Bool {
+        activeAccountID(for: account.provider) == account.id
     }
 
     private func prepareForMutation() {
@@ -137,9 +171,13 @@ open class AccountController {
     }
 
     private var activeQuotaReading: (window: StatusBarUsageWindow, percent: Int)? {
-        guard let activeAccountID else { return nil }
-        guard let usage = usageStates[activeAccountID]?.displayedUsage else { return nil }
-        return quotaReading(for: usage)
+        if let activeAccountID, let usage = usageStates[activeAccountID]?.displayedUsage {
+            return quotaReading(for: usage)
+        }
+        if let activeAntigravityAccountID, let usage = usageStates[activeAntigravityAccountID]?.displayedUsage {
+            return quotaReading(for: usage)
+        }
+        return nil
     }
 
     private func quotaReading(for usage: WeeklyUsage) -> (window: StatusBarUsageWindow, percent: Int) {
@@ -150,7 +188,7 @@ open class AccountController {
     }
 
     private func notifyIfLowUsage(for account: AccountProfile, previous: WeeklyUsage?) {
-        guard !Task.isCancelled, account.id == activeAccountID,
+        guard !Task.isCancelled, isActive(account),
               let threshold = settings.lowUsageThreshold,
               let previous, let current = usageStates[account.id]?.displayedUsage else { return }
         let now = quotaReading(for: current)
@@ -161,8 +199,9 @@ open class AccountController {
         guard let previousPercent, previousPercent > threshold, now.percent <= threshold else { return }
 
         let window = text(now.window == .fiveHour ? "five_hour" : "weekly")
+        let titleKey = account.provider == .antigravity ? "low_usage_antigravity_title" : "low_usage_title"
         onLowUsage?(
-            text("low_usage_title"),
+            text(titleKey),
             String(format: text("low_usage_message"), account.preferredTitle, "\(now.percent)%", window)
         )
     }
@@ -295,7 +334,7 @@ open class AccountController {
             try await syncActiveIdentity()
         } catch {
             reportError(error)
-            for account in accounts {
+            for account in codexAccounts {
                 await observeResetExpiry(profile: account, usage: nil, error: error.localizedDescription)
             }
             return
@@ -311,16 +350,32 @@ open class AccountController {
         await withTaskGroup(of: UsageRefreshResult.self) { group in
             for account in currentAccounts {
                 guard let home = homes[account.id] else { continue }
-                let expectedAccountID = account.accountID
-                group.addTask { [codex] in
-                    do {
-                        try Task.checkCancellation()
-                        return .success(
-                            account.id,
-                            try await codex.readWeeklyUsage(profileHome: home, expectedAccountID: expectedAccountID)
-                        )
-                    } catch {
-                        return .failure(account.id, error.localizedDescription)
+                switch account.provider {
+                case .codex:
+                    let expectedAccountID = account.accountID
+                    group.addTask { [codex] in
+                        do {
+                            try Task.checkCancellation()
+                            return .success(
+                                account.id,
+                                try await codex.readWeeklyUsage(profileHome: home, expectedAccountID: expectedAccountID)
+                            )
+                        } catch {
+                            return .failure(account.id, error.localizedDescription)
+                        }
+                    }
+                case .antigravity:
+                    let expectedEmail = account.email
+                    group.addTask { [antigravity] in
+                        do {
+                            try Task.checkCancellation()
+                            return .success(
+                                account.id,
+                                try await antigravity.readWeeklyUsage(profileHome: home, expectedEmail: expectedEmail)
+                            )
+                        } catch {
+                            return .failure(account.id, error.localizedDescription)
+                        }
                     }
                 }
             }
@@ -331,12 +386,19 @@ open class AccountController {
                     guard let account = accounts.first(where: { $0.id == id }) else { continue }
                     let previous = usageStates[id]?.displayedUsage
                     usageStates[id] = .loaded(usage)
-                    let finalUsage = await observeResetExpiry(profile: account, usage: usage, error: nil) ?? usage
+                    let finalUsage: WeeklyUsage
+                    if account.provider == .codex {
+                        finalUsage = await observeResetExpiry(profile: account, usage: usage, error: nil) ?? usage
+                    } else {
+                        finalUsage = usage
+                    }
                     cacheEntries.append(UsageCacheEntry(profileID: id, usage: finalUsage, fetchedAt: Date()))
                     notifyIfLowUsage(for: account, previous: previous)
                 case let .failure(id, message):
                     guard let account = accounts.first(where: { $0.id == id }) else { continue }
-                    _ = await observeResetExpiry(profile: account, usage: nil, error: message)
+                    if account.provider == .codex {
+                        _ = await observeResetExpiry(profile: account, usage: nil, error: message)
+                    }
                     if let cached = usageStates[id]?.displayedUsage {
                         usageStates[id] = .stale(cached, message)
                     } else {
@@ -365,7 +427,7 @@ open class AccountController {
     }
 
     private func refreshLiveSubscriptions(using client: any SubscriptionClient) async {
-        let currentAccounts = accounts
+        let currentAccounts = codexAccounts
         guard !currentAccounts.isEmpty, !Task.isCancelled else { return }
         let useParsed = client is LiveSubscriptionClient
         let (prepared, snapshots) = await store.prepareSubscriptionCredentials(
@@ -554,17 +616,29 @@ open class AccountController {
         guard !isMutating, !isAddingAccount else { return }
         isMutating = true
         defer { isMutating = false; refreshWeeklyUsage() }
+        let targetProvider = accounts.first(where: { $0.id == id })?.provider ?? .codex
         do {
             try await cancelUsageRefresh()
-            try await syncActiveIdentity()
-            guard id != activeAccountID else { return }
+            switch targetProvider {
+            case .codex:
+                try await syncActiveCodexIdentity()
+            case .antigravity:
+                try await syncActiveAntigravityIdentity()
+            }
+            guard let target = accounts.first(where: { $0.id == id }), !isActive(target) else { return }
             try await switchService.switchAccount(to: id)
             let registry = try await store.loadRegistry()
             withBatchedUpdates {
                 apply(registry)
-                activeIdentityConfirmed = true
+                if target.provider == .antigravity {
+                    antigravityActiveIdentityConfirmed = true
+                } else {
+                    activeIdentityConfirmed = true
+                }
             }
-            await refreshSubscriptionSnapshots()
+            if target.provider == .codex {
+                await refreshSubscriptionSnapshots()
+            }
         } catch let error as OperationError {
             if error.stage == .reopenDesktop {
                 do {
@@ -586,7 +660,13 @@ open class AccountController {
                 )
             } else {
                 withBatchedUpdates {
-                    if error.stage == .saveCurrentCredential { activeIdentityConfirmed = false }
+                    if error.stage == .saveCurrentCredential {
+                        if targetProvider == .antigravity {
+                            antigravityActiveIdentityConfirmed = false
+                        } else {
+                            activeIdentityConfirmed = false
+                        }
+                    }
                     visibleError = error
                 }
             }
@@ -595,16 +675,20 @@ open class AccountController {
         }
     }
 
-    public func addAccount() {
+    public func addAccount(provider: AccountProvider = .codex) {
         guard !isMutating, !isAddingAccount else { return }
         withBatchedUpdates {
             visibleError = nil
             isAddingAccount = true
+            addingProvider = provider
         }
         addAccountTask = Task { [weak self] in
             guard let self else { return }
-            await self.performAddAccount()
-            self.isAddingAccount = false
+            await self.performAddAccount(provider: provider)
+            self.withBatchedUpdates {
+                self.isAddingAccount = false
+                self.addingProvider = nil
+            }
             self.addAccountTask = nil
         }
     }
@@ -613,15 +697,22 @@ open class AccountController {
         addAccountTask?.cancel()
     }
 
-    private func performAddAccount() async {
+    private func performAddAccount(provider: AccountProvider) async {
         let id = UUID()
         do {
             let home = try await store.createProfileDirectory(id: id)
             try Task.checkCancellation()
-            let identity = try await codex.login(profileHome: home)
+            let identity: AccountIdentity
+            switch provider {
+            case .codex:
+                identity = try await codex.login(profileHome: home)
+            case .antigravity:
+                identity = try await antigravity.login(profileHome: home)
+            }
             try Task.checkCancellation()
             let profile = AccountProfile(
                 id: id,
+                provider: provider,
                 displayName: identity.suggestedDisplayName,
                 email: identity.email,
                 accountID: identity.accountID,
@@ -631,7 +722,11 @@ open class AccountController {
             try await store.addProfile(profile)
             let registry = try await store.loadRegistry()
             withBatchedUpdates { apply(registry) }
-            await refreshSubscriptionSnapshots()
+            if provider == .codex {
+                await refreshSubscriptionSnapshots()
+            } else {
+                refreshWeeklyUsage()
+            }
         } catch {
             let loginError = error
             do {
@@ -652,8 +747,11 @@ open class AccountController {
         defer { isMutating = false; refreshWeeklyUsage() }
         do {
             try await cancelUsageRefresh()
-            guard await store.activeCredentialExists() else { throw AccountStoreError.activeCredentialMissing }
-            try await syncActiveIdentity()
+            let hasCodex = await store.activeCredentialExists()
+            let hasAntigravity = await store.activeAntigravityCredentialExists()
+            guard hasCodex || hasAntigravity else { throw AccountStoreError.activeCredentialMissing }
+            try await syncActiveCodexIdentity()
+            try await syncActiveAntigravityIdentity()
             await refreshSubscriptionSnapshots()
             visibleError = nil
         } catch { reportError(error) }
@@ -666,9 +764,12 @@ open class AccountController {
         do {
             try await cancelUsageRefresh()
             try await syncActiveIdentity()
+            let targetProvider = accounts.first(where: { $0.id == id })?.provider ?? .codex
             let home = await store.profileHome(id: id)
             try await store.removeAccount(id: id)
-            try await codex.forgetUsageSession(profileHome: home)
+            if targetProvider == .codex {
+                try await codex.forgetUsageSession(profileHome: home)
+            }
             let registry = try await store.loadRegistry()
             withBatchedUpdates {
                 apply(registry)
@@ -872,7 +973,7 @@ open class AccountController {
         hasPendingResetCheck = false
         guard isBackgroundUsageRefreshEnabled, settings.autoResetEnabled else { return }
         if pendingReset,
-           let next = autoReset?.nextCheckpoint(accountIDs: Set(accounts.map(\.id))),
+           let next = autoReset?.nextCheckpoint(accountIDs: Set(codexAccounts.map(\.id))),
            next <= Date() {
             refreshWeeklyUsage()
             return
@@ -889,7 +990,7 @@ open class AccountController {
         resetExpiryTask?.cancel()
         resetExpiryTask = nil
         guard isBackgroundUsageRefreshEnabled, settings.autoResetEnabled,
-              let date = autoReset?.nextCheckpoint(accountIDs: Set(accounts.map(\.id))) else { return }
+              let date = autoReset?.nextCheckpoint(accountIDs: Set(codexAccounts.map(\.id))) else { return }
         let delay = max(0, date.timeIntervalSinceNow)
         resetExpiryTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(delay)) }
@@ -925,6 +1026,7 @@ open class AccountController {
         let validIDs = Set(registry.accounts.map(\.id))
         accounts = registry.accounts
         activeAccountID = registry.activeAccountID
+        activeAntigravityAccountID = registry.activeAntigravityAccountID
         usageStates = usageStates.filter { validIDs.contains($0.key) }
         subscriptionStates = subscriptionStates.filter { validIDs.contains($0.key) }
         subscriptionSnapshots = subscriptionSnapshots.filter { validIDs.contains($0.key) }
@@ -940,18 +1042,45 @@ open class AccountController {
     }
 
     private func syncActiveIdentity() async throws {
+        try await syncActiveCodexIdentity()
+        do {
+            try await syncActiveAntigravityIdentity()
+        } catch {
+            reportError(error)
+        }
+    }
+
+    private func syncActiveCodexIdentity() async throws {
         do {
             let registry = try await store.syncActiveCredential(beforeUpdatingProfile: { [codex] home in
                 try await codex.stopUsageSession(profileHome: home)
             })
             withBatchedUpdates {
                 apply(registry)
-                activeIdentityConfirmed = activeAccountID != nil || accounts.isEmpty
+                let hasCodexAccounts = registry.accounts.contains { $0.provider == .codex }
+                activeIdentityConfirmed = activeAccountID != nil || !hasCodexAccounts
             }
         } catch {
             withBatchedUpdates {
                 activeAccountID = nil
                 activeIdentityConfirmed = false
+            }
+            throw error
+        }
+    }
+
+    private func syncActiveAntigravityIdentity() async throws {
+        do {
+            let agRegistry = try await store.syncActiveAntigravityCredential()
+            withBatchedUpdates {
+                apply(agRegistry)
+                let hasAgAccounts = agRegistry.accounts.contains { $0.provider == .antigravity }
+                antigravityActiveIdentityConfirmed = activeAntigravityAccountID != nil || !hasAgAccounts
+            }
+        } catch {
+            withBatchedUpdates {
+                activeAntigravityAccountID = nil
+                antigravityActiveIdentityConfirmed = false
             }
             throw error
         }
