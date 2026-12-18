@@ -37,8 +37,10 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     var onSettledChange: (@MainActor () -> Void)?
 
     override init(store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
-                  subscriptionClient: (any SubscriptionClient)? = nil) {
-        super.init(store: store, codex: codex, switchService: switchService, subscriptionClient: subscriptionClient)
+                  subscriptionClient: (any SubscriptionClient)? = nil,
+                  antigravity: any AntigravityAccountClient = AntigravityClient()) {
+        super.init(store: store, codex: codex, switchService: switchService,
+                   subscriptionClient: subscriptionClient, antigravity: antigravity)
         onWillChange = { [weak self] in self?.objectWillChange.send() }
         onChange = { [weak self] in self?.onSettledChange?() }
         refreshLaunchAtLoginStatus()
@@ -51,7 +53,8 @@ final class AppModel: AccountController, @MainActor ObservableObject {
             store: store,
             codex: codex,
             switchService: SwitchService(desktop: DesktopController(), store: store, codex: CredentialIdentity()),
-            subscriptionClient: LiveSubscriptionClient()
+            subscriptionClient: LiveSubscriptionClient(),
+            antigravity: AntigravityClient()
         )
     }
 

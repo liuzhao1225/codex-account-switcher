@@ -100,6 +100,69 @@ struct MenuBarPopoverTests {
         #expect(expandedSize.height > compactSize.height)
     }
 
+    @Test func groupedCodexAndAntigravityAccountsSizeStablyInCompactAndExpandedModes() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "popover-grouped-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "home"))
+
+        let codexProfile = AccountProfile(
+            id: UUID(), provider: .codex, displayName: "Codex User",
+            email: "user@example.test", accountID: "codex-1", createdAt: Date()
+        )
+        let codexHome = try await store.createProfileDirectory(id: codexProfile.id)
+        try Data("fixture".utf8).write(to: codexHome.appending(path: "auth.json"))
+        try await store.addProfile(codexProfile)
+        try await store.cacheWeeklyUsage(
+            WeeklyUsage(remainingPercent: 80, resetsAt: Date().addingTimeInterval(86_400),
+                        fiveHourRemainingPercent: 90, fiveHourResetsAt: Date().addingTimeInterval(3_600)),
+            profileID: codexProfile.id
+        )
+
+        let agProfile = AccountProfile(
+            id: UUID(), provider: .antigravity, displayName: "AG User",
+            email: "user@example.test", accountID: "user@example.test", createdAt: Date()
+        )
+        let agHome = try await store.createProfileDirectory(id: agProfile.id)
+        try Data(#"{"token":{"refresh_token":"r"},"id_token_email":"user@example.test"}"#.utf8)
+            .write(to: agHome.appending(path: AntigravityCredential.tokenFileName))
+        try await store.addProfile(agProfile)
+        try await store.cacheWeeklyUsage(
+            WeeklyUsage(
+                remainingPercent: 25,
+                resetsAt: Date().addingTimeInterval(172_800),
+                fiveHourRemainingPercent: 67,
+                fiveHourResetsAt: Date().addingTimeInterval(7_200),
+                primaryGroupName: "Gemini",
+                secondaryGroups: [
+                    UsageGroup(
+                        name: "Claude",
+                        remainingPercent: 82,
+                        resetsAt: Date().addingTimeInterval(86_400),
+                        fiveHourRemainingPercent: 80,
+                        fiveHourResetsAt: Date().addingTimeInterval(3_600)
+                    ),
+                ]
+            ),
+            profileID: agProfile.id
+        )
+
+        let model = AppModel(store: store, codex: LayoutClient(), switchService: LayoutSwitch())
+        await model.start()
+        #expect(model.codexAccounts.count == 1)
+        #expect(model.antigravityAccounts.count == 1)
+
+        let compact = NSHostingController(rootView: MenuBarPopover(model: model, updater: AppUpdater()))
+            .sizeThatFits(in: NSSize(width: 400, height: 0))
+        await model.setShowsFiveHourUsage(true)
+        let expanded = NSHostingController(rootView: MenuBarPopover(model: model, updater: AppUpdater()))
+            .sizeThatFits(in: NSSize(width: 400, height: 0))
+        let manage = NSHostingController(rootView: ManageAccountsView(model: model, onBack: {}).frame(width: 400))
+            .sizeThatFits(in: NSSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
+
+        #expect(compact.width == 400 && expanded.width == 400 && manage.width == 400)
+        #expect(expanded.height > compact.height)
+    }
+
     private func makeModel(root: URL, accountCount: Int) async throws -> AppModel {
         let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "home"))
         for index in 0..<accountCount {

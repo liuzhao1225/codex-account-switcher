@@ -8,7 +8,7 @@
 <h1 align="center">Codex Account Switcher</h1>
 
 <p align="center">
-  <strong>在 macOS 与 Windows 上轻松切换多个 Codex 账号。</strong><br>
+  <strong>在 macOS 与 Windows 上轻松切换多个 Codex 与 Antigravity 账号。</strong><br>
   一次浏览器登录添加账号，随时一键确认切换，无需敲命令或手改配置文件。
 </p>
 
@@ -35,9 +35,9 @@
 
 <p align="center">由 <a href="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/about/creator/">刘朝 Zhao Liu (GitHub: liuzhao1225)</a> 创建与维护 · <a href="https://x.com/liuzhao_666">X</a> · <a href="https://space.bilibili.com/1263732318">Bilibili</a></p>
 
-Codex Account Switcher 是一款免费开源的 macOS 与 Windows 原生多账号切换工具。通过浏览器登录保存你的个人、工作或授权客户账号后，即可在 macOS 菜单栏或 Windows 系统托盘中查看额度并安全切换。
+Codex Account Switcher 是一款免费开源的 macOS 与 Windows 原生多账号切换工具。通过浏览器登录保存你的 Codex 与 Antigravity CLI 账号后，即可在 macOS 菜单栏或 Windows 系统托盘中分组查看额度并安全切换。
 
-确认切换时，应用会关闭运行中的 Codex Desktop，原子替换 `~/.codex/auth.json` 并校验目标身份，随后重新启动 Codex Desktop；未安装 Codex Desktop 的纯 CLI 环境也能无感切换。所有账号数据仅保存在本机。
+切换 Codex 账号时，应用会关闭运行中的 Codex Desktop，原子替换 `~/.codex/auth.json` 并校验目标身份，随后重新启动 Codex Desktop（纯 CLI 环境无感切换）；切换 Antigravity 账号时，直接更新系统钥匙串 / Windows 凭据管理器中的 Antigravity CLI 凭据（存在回退文件 `~/.gemini/antigravity-cli/antigravity-oauth-token` 时同步更新），不影响 Codex Desktop。所有账号数据仅保存在本机。
 
 ## 下载安装
 
@@ -52,18 +52,19 @@ Codex Account Switcher 是一款免费开源的 macOS 与 Windows 原生多账�
 
 | 功能 | 说明 |
 | --- | --- |
-| **浏览器登录与一键登记** | 支持标准 Codex 浏览器登录添加新账号，或直接登记当前 `~/.codex/auth.json` 登录状态。 |
-| **安全切号与自动回滚** | 依次完成关闭 Desktop、保存原凭证、原子写入目标凭证、核验身份与重开 Desktop（纯 CLI 用户直接切换凭证）；验证失败自动恢复原账号。 |
-| **额度与重置次数展示** | 默认展示 7 天额度，可选开启精确 5 小时额度行（对无 5 小时窗口的方案自动回退显示 7 天额度），支持自定义状态栏/托盘显示窗口（5 小时或 7 天）、剩余 reset 次数与低额度本机提醒阈值。 |
-| **双端实时订阅状态** | macOS 与 Windows 均支持从订阅服务刷新真实有效至日期、自动续费与欠费状态，并在非活动账号遇到 401 时安全续期令牌。 |
-| **到期前自动消费 reset** | 可选开启自动化，在 `codexRateLimits` reset 到期前 10、5、1 分钟检查并自动消费，采用有界抗损坏的本地 `auto-reset.jsonl` 日志。 |
-| **备注、排序与多语言** | 支持在“管理账号”中添加账号备注与拖拽调整顺序，macOS 支持选择 3 / 5 / 8 行可见账号；内置跟随系统、English、简体中文与 Italiano。 |
+| **浏览器登录与一键登记** | 支持 Codex 与 Antigravity 的隔离浏览器登录添加新账号，或直接登记当前 `~/.codex/auth.json` 与 Antigravity CLI 钥匙串登录状态。 |
+| **安全切号与自动回滚** | Codex 切换依次完成关闭 Desktop、保存原凭据、原子写入目标凭据、核验身份与重开 Desktop（纯 CLI 用户直接切换）；Antigravity 切换直接更新系统钥匙串 / Windows 凭据管理器且不影响 Codex Desktop；核验失败自动恢复原账号。 |
+| **额度与重置次数展示** | 默认展示 7 天额度（Antigravity 分组展示 Gemini 与 Claude 额度），可选开启精确 5 小时额度行（对无 5 小时窗口的方案自动回退显示 7 天额度），支持自定义状态栏/托盘显示窗口（5 小时或 7 天）、Codex 剩余 reset 次数与低额度本机提醒阈值。 |
+| **双端实时订阅状态** | macOS 与 Windows 均支持刷新 Codex 真实有效至日期、自动续费与欠费状态，并在非活动账号遇到 401 时安全续期令牌。 |
+| **到期前自动消费 reset** | 可选开启自动化，在 Codex `codexRateLimits` reset 到期前 10、5、1 分钟检查并自动消费，采用有界抗损坏的本地 `auto-reset.jsonl` 日志。 |
+| **分组展示、备注与多语言** | 在同一列表内按 Codex / Antigravity 分组展示，支持账号备注、同组内拖拽排序，macOS 支持选择 3 / 5 / 8 行可见账号；内置跟随系统、English、简体中文与 Italiano。 |
 
 ## 隐私与工程边界
 
 - 本地数据保存在 macOS `~/Library/Application Support/Codex Account Switcher/`（目录 `0700`、文件 `0600`）与 Windows `%LOCALAPPDATA%\Codex Account Switcher\`（当前用户私有 ACL）。
-- 所有 `codex app-server` 子进程均强制指定文件凭证（`cli_auth_credentials_store="file"`）并关闭后台插件/应用同步（`features.plugins=false`、`features.remote_plugin=false`、`features.apps=false`、`features.shell_snapshot=false`），不会污染系统钥匙串或在快照目录下载插件仓库。
-- 配额会话空闲 90 秒后自动退出回收内存，在 5 分钟定时轮询之间不保留常驻僵尸进程。
+- 所有 `codex app-server` 子进程均强制指定文件凭据（`cli_auth_credentials_store="file"`）并关闭后台插件/应用同步（`features.plugins=false`、`features.remote_plugin=false`、`features.apps=false`、`features.shell_snapshot=false`），不会污染系统钥匙串或在快照目录下载插件仓库。
+- Antigravity 登录（`antigravity login`）与额度查询（`antigravity usage --json`）均在隔离临时 `HOME` 中以 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` 和 `AGY_UNIFIED_LOGIN=0` 运行，不干扰当前活跃的系统钥匙串凭据。
+- Codex 配额会话空闲 90 秒后自动退出回收内存，在 5 分钟定时轮询之间不保留常驻僵尸进程。
 - 无开发者自有代理服务器、无遥测上报、无第三方预测网站后台轮询。
 
 ## 本地开发
@@ -79,4 +80,4 @@ cd codex-account-switcher
 
 ## 开源许可
 
-基于 [MIT License](LICENSE) 开源。独立社区项目，与 OpenAI 无隶属或背书关系。
+基于 [MIT License](LICENSE) 开源。独立社区项目，与 OpenAI 及 Google 无隶属或背书关系。

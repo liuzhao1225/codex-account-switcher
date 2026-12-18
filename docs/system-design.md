@@ -2,7 +2,7 @@
 
 ## 1. Core Operation
 
-Codex Account Switcher manages multiple local authentication snapshots for Codex on macOS and Windows. Its primary operation is replacing the active credential in `CODEX_HOME` (`~/.codex/auth.json` on macOS, `%USERPROFILE%\.codex\auth.json` on Windows) atomically and safely.
+Codex Account Switcher manages multiple local authentication snapshots for Codex and Antigravity CLI on macOS and Windows. For Codex, it replaces the active credential in `CODEX_HOME` (`~/.codex/auth.json` on macOS, `%USERPROFILE%\.codex\auth.json` on Windows) atomically and safely. For Antigravity CLI, it switches the global OS keyring entry (`service="gemini", account="antigravity"` on macOS Keychain, `gemini:antigravity` in Windows Credential Manager) and keeps `~/.gemini/antigravity-cli/antigravity-oauth-token` synchronized when present.
 
 ## 2. Module Layout
 
@@ -10,7 +10,7 @@ Codex Account Switcher manages multiple local authentication snapshots for Codex
 Sources/
 ├── SwitcherCore/             Cross-platform state, storage, switching, RPC, live subscription, auto-reset, L10n
 ├── SwitcherHost/             Typed single-pass JSON stdio bridge for Windows
-├── SwitcherPlatform/         Win32 private ACLs, extended-length directory removal, atomic writes
+├── SwitcherPlatform/         Win32 private ACLs, extended-length directory removal, atomic writes, Credential Manager primitives
 └── CodexAccountSwitcher/     macOS SwiftUI MenuBarExtra UI, AppKit Desktop controller, Sparkle updater
 
 windows/
@@ -23,8 +23,9 @@ windows/
 
 Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dirs / `0600` files) or `%LOCALAPPDATA%\Codex Account Switcher\` (Windows, current-user protected DACL):
 
-- `accounts.json` — Ordered saved `AccountProfile` entries (including optional account notes) and `activeAccountID`.
-- `accounts/<profile-id>/auth.json` — Isolated credential snapshot per saved account.
+- `accounts.json` — Ordered saved `AccountProfile` entries (`provider`: `codex` or `antigravity`, plus optional account notes), `activeAccountID`, and `activeAntigravityAccountID`.
+- `accounts/<profile-id>/auth.json` — Isolated Codex credential snapshot per saved Codex account.
+- `accounts/<profile-id>/antigravity-oauth-token` — Isolated Antigravity CLI OAuth token snapshot per saved Antigravity account.
 - `settings.json` — Language, status-bar/tray usage window, 5-hour visibility, visible popover rows (3/5/8), low-usage reminder threshold (1–99%), and `autoResetEnabled`.
 - `usage-cache.json` — Last normalized weekly/5-hour usage per profile for instant display on launch.
 - `subscription-cache.json` — Cached `LiveSubscription` metadata per `(profileID, accountID)`.
@@ -63,7 +64,9 @@ The workspace copies of one sign-in, and Codex's live login of one of them, hold
 - Credential sync (`syncedLogins`) never copies a live login renewed earlier than its saved copy over it. The saved login is kept and Codex's login gets the current refresh token instead, which Codex rereads from disk when a request is refused. When the saved copy reverted but the live one did not, the saved login takes the live login with the current refresh token.
 - Weekly polling reads the profiles that share one refresh token one at a time and shares any renewal before reading the next, so two copies never renew one token at once. Profiles with different tokens are still read in parallel. Passes run after each poll cycle, after credential sync, and after each forced renewal, even a failed one, and they are serialized.
 
-## 5. Isolated `codex app-server` Transport (`CodexClient`)
+For Antigravity accounts, `SwitchService` skips `closeDesktop` and `reopenDesktop`, saves the live keyring credential back to the active profile, writes and verifies the target credential in the OS keyring (`SystemAntigravityActiveCredentialStore`), and commits `activeAntigravityAccountID` (restoring the previous credential on verification or commit failure).
+
+## 5. Isolated CLI Transports (`CodexClient` & `AntigravityClient`)
 
 - Every child `codex app-server` runs with:
   - `-c cli_auth_credentials_store="file"`
@@ -76,6 +79,7 @@ The workspace copies of one sign-in, and Codex's live login of one of them, hold
 - Official `@openai/codex` npm wrappers (`bin/codex.js` and Windows `codex.cmd`) unwrap directly to their native vendor binary so process lifecycle management tracks the real `codex` process.
 - Per-profile quota sessions (`UsageSession`) coalesce rapid UI reads, write a minimal `switcher-quota-model-catalog.json` inside the profile home (`-c model_catalog_json=...`, including legacy `ModelInfo` fields for older Codex CLIs and falling back without `-c model_catalog_json=...` if a CLI rejects the catalog schema on startup) so `app-server` avoids fetching remote model catalogs on startup, and expire after 90 seconds of inactivity so child processes exit cleanly between 5-minute background polls.
 - Saved-profile RPCs (`readWeeklyUsage`, `readIdentity`, `refreshIdentity`, `consumeResetCredit`) strip inherited Codex/OpenAI credential and endpoint override environment variables via `CodexClient.profileEnvironment(_:)` so each child `app-server` authenticates strictly from its isolated `CODEX_HOME`. Identity parsing reads `workspaceRouting.chatgptAccountId` alongside legacy account ID fields and cross-checks local credential metadata; quota reads reject responses whose top-level `accountId` conflicts with the target workspace.
+- `AntigravityClient` auto-discovers `antigravity` / `agy` from `ANTIGRAVITY_EXECUTABLE`, `PATH`, common user bin directories, and T3 Code's managed `~/.t3/tools/antigravity-acp/<platform>/active.json`. Both `antigravity login` and `antigravity usage --json` run in isolated temporary `HOME` directories with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `AGY_UNIFIED_LOGIN=0`, and `AGY_CLI_DISABLE_AUTO_UPDATE=true` (and stripped `SSH_*` variables for loopback browser login), keeping the active OS keyring untouched during background quota polling and new account sign-ins.
 
 ## 6. Live Subscription Refresh & Auto-Reset
 

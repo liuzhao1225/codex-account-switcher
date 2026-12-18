@@ -4,15 +4,19 @@ using System.Text.Json;
 namespace CodexAccountSwitcher.Core;
 
 // Wire DTOs only. Account policy and storage live in Sources/SwitcherCore.
-public sealed record Profile(Guid Id, string DisplayName, string? Email, string? Note = null)
+public sealed record Profile(Guid Id, string DisplayName, string? Email, string? Note = null, string Provider = "codex")
 {
+    public bool IsAntigravity => string.Equals(Provider, "antigravity", StringComparison.OrdinalIgnoreCase);
     private string? NormalizedNote => string.IsNullOrWhiteSpace(Note) ? null : Note.Trim();
     public string PreferredTitle => NormalizedNote ?? (string.IsNullOrEmpty(Email) ? DisplayName : Email);
     public string? LabeledEmail => NormalizedNote != null && !string.IsNullOrEmpty(Email) ? Email : null;
     public string ConfirmationTitle => NormalizedNote ?? DisplayName;
 }
+public sealed record UsageGroup(string Name, int RemainingPercent, DateTimeOffset ResetsAt,
+    int? FiveHourRemainingPercent = null, DateTimeOffset? FiveHourResetsAt = null);
 public sealed record Usage(int RemainingPercent, DateTimeOffset ResetsAt,
-    int? FiveHourRemainingPercent, DateTimeOffset? FiveHourResetsAt, int? ResetCreditsRemaining = null);
+    int? FiveHourRemainingPercent, DateTimeOffset? FiveHourResetsAt, int? ResetCreditsRemaining = null,
+    string? PrimaryGroupName = null, UsageGroup[]? SecondaryGroups = null);
 public sealed record SubscriptionPresentation(
     string Primary,
     DateTimeOffset? ActiveUntil = null,
@@ -131,9 +135,15 @@ public sealed record AccountSnapshot(
     string? Error,
     Dictionary<string, string>? Strings,
     int? ActiveRemainingPercent = null,
-    string? ActiveUsageWindow = null)
+    string? ActiveUsageWindow = null,
+    Guid? ActiveAntigravityAccountID = null,
+    bool AntigravityActiveIdentityConfirmed = true,
+    string? AddingProvider = null)
 {
     public static AccountSnapshot Empty { get; } = new([], null, new(), false, false, true, null, []);
+    public bool IsActive(Profile profile) => profile.IsAntigravity
+        ? profile.Id == ActiveAntigravityAccountID
+        : profile.Id == ActiveAccountID;
     public string Text(string key) => Strings != null && Strings.TryGetValue(key, out var value) ? value : key;
     public static JsonSerializerOptions JsonOptions { get; } = new() { PropertyNameCaseInsensitive = true };
 }
@@ -145,5 +155,5 @@ public interface IAccountClient
     Task SetAccountNoteAsync(Guid accountID, string note);
     Task SetLowUsageThresholdAsync(int? threshold);
     Task CommandAsync(string command, Guid? accountID = null, bool? value = null, string? language = null,
-        Guid? targetAccountID = null);
+        Guid? targetAccountID = null, string? provider = null);
 }

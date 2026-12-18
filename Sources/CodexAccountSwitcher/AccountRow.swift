@@ -107,7 +107,8 @@ struct AccountRow: View, @preconcurrency Equatable {
         else {
             return false
         }
-        // `now` only affects whether a live subscription has crossed its staleness deadline.
+        // `now` only affects whether a Codex live subscription has crossed its staleness deadline.
+        guard lhs.account.provider == .codex else { return true }
         let presentation = SubscriptionPresentation(state: lhs.subscriptionState, historical: lhs.subscription)
         return presentation.needsUpdate(at: lhs.now) == presentation.needsUpdate(at: rhs.now)
     }
@@ -115,13 +116,6 @@ struct AccountRow: View, @preconcurrency Equatable {
     var body: some View {
         let fmt = Self.formatters(for: language)
         let title = account.preferredTitle
-        let presentation = SubscriptionPresentation(state: subscriptionState, historical: subscription)
-        let subscriptionDetail = presentation.detailText(
-            at: now,
-            language: language,
-            formatDay: fmt.isoDay.string(from:),
-            formatTimestamp: fmt.subscriptionTime.string(from:)
-        )
         HStack(alignment: .center, spacing: 10) {
             Text(account.initials)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -136,7 +130,9 @@ struct AccountRow: View, @preconcurrency Equatable {
                         .truncationMode(.tail)
                         .help(title)
                     Spacer(minLength: 4)
-                    if let usage = usageState.displayedUsage, !showsFiveHourUsage {
+                    if let usage = usageState.displayedUsage,
+                       !showsFiveHourUsage,
+                       !(account.provider == .antigravity && !(usage.secondaryGroups?.isEmpty ?? true)) {
                         Text(resetText(for: usage.resetsAt, includesDate: true, formatters: fmt))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
@@ -156,21 +152,30 @@ struct AccountRow: View, @preconcurrency Equatable {
                 }
 
                 usageContent(formatters: fmt)
-                HStack(spacing: 8) {
-                    Text(presentation.primaryText(at: now, language: language, formatDay: fmt.isoDay.string(from:)))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.9)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(presentation.needsUpdate(at: now) ? Color.orange : Color.secondary)
-                        .help(subscriptionDetail)
-                        .accessibilityHint(subscriptionDetail)
-                    if let usage = usageState.displayedUsage {
-                        Text(resetCreditsText(for: usage))
-                            .fixedSize(horizontal: true, vertical: false)
+                if account.provider == .codex {
+                    let presentation = SubscriptionPresentation(state: subscriptionState, historical: subscription)
+                    let subscriptionDetail = presentation.detailText(
+                        at: now,
+                        language: language,
+                        formatDay: fmt.isoDay.string(from:),
+                        formatTimestamp: fmt.subscriptionTime.string(from:)
+                    )
+                    HStack(spacing: 8) {
+                        Text(presentation.primaryText(at: now, language: language, formatDay: fmt.isoDay.string(from:)))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .foregroundStyle(presentation.needsUpdate(at: now) ? Color.orange : Color.secondary)
+                            .help(subscriptionDetail)
+                            .accessibilityHint(subscriptionDetail)
+                        if let usage = usageState.displayedUsage {
+                            Text(resetCreditsText(for: usage))
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
+                    .font(.system(size: 10.5).monospacedDigit())
+                    .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 10.5).monospacedDigit())
-                .foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -196,7 +201,9 @@ struct AccountRow: View, @preconcurrency Equatable {
                 .foregroundStyle(workspaceReverted ? Color.orange : Color.secondary)
                 .help(message)
         case let .loaded(usage), let .stale(usage, _):
-            if showsFiveHourUsage {
+            if account.provider == .antigravity {
+                antigravityUsageContent(usage, formatters: fmt)
+            } else if showsFiveHourUsage {
                 expandedUsageContent(usage, formatters: fmt)
             } else {
                 compactWeeklyUsageContent(usage)
@@ -204,9 +211,82 @@ struct AccountRow: View, @preconcurrency Equatable {
         }
     }
 
-    private func compactWeeklyUsageContent(_ usage: WeeklyUsage) -> some View {
+    @ViewBuilder
+    private func antigravityUsageContent(_ usage: WeeklyUsage, formatters fmt: Formatters) -> some View {
+        let primaryLabel = usage.primaryGroupName ?? "Gemini"
+        let secondaryGroups = usage.secondaryGroups ?? []
+        if showsFiveHourUsage {
+            VStack(spacing: 5) {
+                if let remaining = usage.fiveHourRemainingPercent,
+                   let resetsAt = usage.fiveHourResetsAt {
+                    limitRow(
+                        title: "\(primaryLabel) \(text("five_hour"))",
+                        remainingPercent: remaining,
+                        resetsAt: resetsAt,
+                        includesDate: false,
+                        formatters: fmt,
+                        labelWidth: 64
+                    )
+                }
+                limitRow(
+                    title: "\(primaryLabel) \(text("weekly"))",
+                    remainingPercent: usage.remainingPercent,
+                    resetsAt: usage.resetsAt,
+                    includesDate: true,
+                    formatters: fmt,
+                    labelWidth: 64
+                )
+                ForEach(secondaryGroups, id: \.name) { group in
+                    if let remaining = group.fiveHourRemainingPercent,
+                       let resetsAt = group.fiveHourResetsAt {
+                        limitRow(
+                            title: "\(group.name) \(text("five_hour"))",
+                            remainingPercent: remaining,
+                            resetsAt: resetsAt,
+                            includesDate: false,
+                            formatters: fmt,
+                            labelWidth: 64
+                        )
+                    }
+                    limitRow(
+                        title: "\(group.name) \(text("weekly"))",
+                        remainingPercent: group.remainingPercent,
+                        resetsAt: group.resetsAt,
+                        includesDate: true,
+                        formatters: fmt,
+                        labelWidth: 64
+                    )
+                }
+            }
+        } else if !secondaryGroups.isEmpty {
+            VStack(spacing: 5) {
+                limitRow(
+                    title: primaryLabel,
+                    remainingPercent: usage.remainingPercent,
+                    resetsAt: usage.resetsAt,
+                    includesDate: true,
+                    formatters: fmt,
+                    labelWidth: 46
+                )
+                ForEach(secondaryGroups, id: \.name) { group in
+                    limitRow(
+                        title: group.name,
+                        remainingPercent: group.remainingPercent,
+                        resetsAt: group.resetsAt,
+                        includesDate: true,
+                        formatters: fmt,
+                        labelWidth: 46
+                    )
+                }
+            }
+        } else {
+            compactWeeklyUsageContent(usage, label: primaryLabel)
+        }
+    }
+
+    private func compactWeeklyUsageContent(_ usage: WeeklyUsage, label: String? = nil) -> some View {
         HStack(spacing: 7) {
-            Text(text("usage"))
+            Text(label ?? text("usage"))
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
 
@@ -215,7 +295,7 @@ struct AccountRow: View, @preconcurrency Equatable {
             }
 
             UsageBar(remainingPercent: usage.remainingPercent)
-                .accessibilityLabel(text("usage"))
+                .accessibilityLabel(label ?? text("usage"))
                 .accessibilityValue("\(usage.remainingPercent)\(text("left"))")
 
             Text("\(usage.remainingPercent)\(text("left"))")
@@ -252,13 +332,14 @@ struct AccountRow: View, @preconcurrency Equatable {
         remainingPercent: Int,
         resetsAt: Date,
         includesDate: Bool,
-        formatters fmt: Formatters
+        formatters fmt: Formatters,
+        labelWidth: CGFloat = 38
     ) -> some View {
         HStack(spacing: 7) {
             Text(title)
                 .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 38, alignment: .leading)
+                .frame(width: labelWidth, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
 
             UsageBar(remainingPercent: remainingPercent)

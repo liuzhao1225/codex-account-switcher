@@ -15,12 +15,15 @@ public struct AccountSnapshot: Encodable, Sendable {
     }
     public let accounts: [Row]
     public let activeAccountID: UUID?
+    public let activeAntigravityAccountID: UUID?
     public let activeRemainingPercent: Int?
     public let activeUsageWindow: StatusBarUsageWindow?
     public let settings: AppSettings
     public let isMutating: Bool
     public let isAddingAccount: Bool
+    public let addingProvider: AccountProvider?
     public let activeIdentityConfirmed: Bool
+    public let antigravityActiveIdentityConfirmed: Bool
     public let error: String?
     public let strings: [String: String]?
 }
@@ -44,12 +47,15 @@ extension AccountController {
                 )
             },
             activeAccountID: activeAccountID,
+            activeAntigravityAccountID: activeAntigravityAccountID,
             activeRemainingPercent: activeRemainingPercent,
             activeUsageWindow: activeUsageWindow,
             settings: settings,
             isMutating: isMutating,
             isAddingAccount: isAddingAccount,
+            addingProvider: addingProvider,
             activeIdentityConfirmed: activeIdentityConfirmed,
+            antigravityActiveIdentityConfirmed: antigravityActiveIdentityConfirmed,
             error: visibleError.map { $0.messageKey.map(text) ?? $0.message },
             strings: includeStrings ? L10n.allStrings(language: settings.language) : nil
         )

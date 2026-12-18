@@ -8,7 +8,7 @@
 <h1 align="center">Codex Account Switcher</h1>
 
 <p align="center">
-  <strong>Switch Codex accounts on macOS and Windows.</strong><br>
+  <strong>Switch Codex and Antigravity accounts on macOS and Windows.</strong><br>
   Add accounts once, then choose when you need them. No Terminal commands or config-file editing.
 </p>
 
@@ -35,9 +35,9 @@
 
 <p align="center">Created and maintained by <a href="https://liuzhao1225.github.io/codex-account-switcher/about/creator/">Zhao Liu (GitHub: liuzhao1225)</a> · <a href="https://x.com/liuzhao_666">X</a> · <a href="https://space.bilibili.com/1263732318">Bilibili</a></p>
 
-Codex Account Switcher is a free, open-source native app for managing multiple authorized Codex accounts on macOS and Windows. Add personal, work, or client accounts through browser sign-in once, then switch accounts from the macOS menu bar or Windows system tray.
+Codex Account Switcher is a free, open-source native app for managing multiple authorized Codex and Antigravity CLI accounts on macOS and Windows. Add personal, work, or client accounts through browser sign-in once, then switch accounts from grouped sections in the macOS menu bar or Windows system tray.
 
-When you confirm a switch, the app closes Codex Desktop (if installed and running), updates `~/.codex/auth.json` atomically, verifies the target identity, and reopens Codex Desktop. CLI-only setups without Codex Desktop installed also switch cleanly. Saved account profiles stay local on your computer.
+When switching Codex, the app closes Codex Desktop (if installed and running), updates `~/.codex/auth.json` atomically, verifies the target identity, and reopens Codex Desktop (CLI-only setups switch directly). When switching Antigravity, it updates the Antigravity CLI OS keyring credential (`gemini`/`antigravity` in macOS Keychain or `gemini:antigravity` in Windows Credential Manager, keeping `~/.gemini/antigravity-cli/antigravity-oauth-token` synchronized when present) without touching Codex Desktop. Saved account profiles stay local on your computer.
 
 ## Download
 
@@ -52,18 +52,19 @@ Get the [latest unified release](https://github.com/liuzhao1225/codex-account-sw
 
 | Feature | Details |
 | --- | --- |
-| **Browser sign-in & local registration** | Add new accounts via Codex's browser login flow or register the currently active `~/.codex/auth.json` login. |
-| **Safe Desktop & CLI handoff** | Closes Codex Desktop, saves the previous credential, installs and verifies the target credential, and reopens Desktop (or switches `auth.json` directly for CLI-only users). Restores the previous credential if verification fails. |
-| **Usage & reset tracking** | Displays 7-day usage by default, optional exact 5-hour usage (falling back automatically to 7-day quota for weekly-only plans), selectable status-bar/tray percentage window, remaining banked reset counts, and configurable low-usage notifications. |
-| **Live subscription dates** | Refreshes subscription validity, renewal, and delinquency details on both macOS and Windows, with inactive-account 401 token recovery and local caching. |
-| **Use resets before expiry** | Opt-in automation that checks and consumes expiring `codexRateLimits` reset credits across saved accounts 10, 5, and 1 minute before expiry, backed by a bounded crash-resilient local log. |
-| **Notes, ordering & localization** | Add custom account notes, reorder saved accounts in Manage Accounts, choose 3, 5, or 8 visible popover rows on macOS, and pick System Default, English, Simplified Chinese, or Italian. |
+| **Browser sign-in & local registration** | Add Codex or Antigravity accounts via isolated browser OAuth login, or register the currently active `~/.codex/auth.json` and Antigravity CLI keyring logins. |
+| **Safe switching & rollback** | Codex switches close Codex Desktop, save the previous credential, install and verify the target credential, and reopen Desktop (or switch `auth.json` directly for CLI-only users). Antigravity switches update the OS keyring without touching Codex Desktop. Verification failures restore the previous credential automatically. |
+| **Usage & reset tracking** | Displays 7-day usage by default (Gemini & Claude quota groups for Antigravity), optional exact 5-hour usage (falling back automatically to 7-day quota for weekly-only plans), selectable status-bar/tray percentage window, remaining Codex banked reset counts, and configurable low-usage notifications. |
+| **Live subscription dates** | Refreshes Codex subscription validity, renewal, and delinquency details on both macOS and Windows, with inactive-account 401 token recovery and local caching. |
+| **Use resets before expiry** | Opt-in automation that checks and consumes expiring Codex `codexRateLimits` reset credits across saved accounts 10, 5, and 1 minute before expiry, backed by a bounded crash-resilient local log. |
+| **Grouped list, notes & localization** | Displays Codex and Antigravity accounts in grouped sections with custom notes, within-group drag reordering, 3 / 5 / 8 visible popover rows on macOS, and System Default, English, Simplified Chinese, or Italian. |
 
 ## Privacy & Architecture
 
 - Saved profiles live in `~/Library/Application Support/Codex Account Switcher/` on macOS (`0700` directories, `0600` files) and `%LOCALAPPDATA%\Codex Account Switcher\` on Windows (current-user ACLs).
 - Every `codex app-server` session runs with file-backed credentials (`cli_auth_credentials_store="file"`) and disables background plugin/app sync (`features.plugins=false`, `features.remote_plugin=false`, `features.apps=false`, `features.shell_snapshot=false`) so profile folders stay lightweight.
-- Idle quota sessions expire after 90 seconds, releasing child processes between 5-minute background polls while reusing warm sessions during active UI interactions.
+- Antigravity sign-in (`antigravity login`) and quota checks (`antigravity usage --json`) run in isolated temporary `HOME` directories with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_UNIFIED_LOGIN=0`, so background reads and new logins never touch the active OS keyring.
+- Idle Codex quota sessions expire after 90 seconds, releasing child processes between 5-minute background polls while reusing warm sessions during active UI interactions.
 - No developer-operated proxy, telemetry, or third-party forecast polling is included.
 
 ## Development
@@ -81,7 +82,7 @@ cd codex-account-switcher
 Sources/CodexAccountSwitcher/   Native macOS SwiftUI menu-bar app and AppKit/Sparkle adapters
 Sources/SwitcherCore/           Shared account store, controller, switching, RPC, subscription & auto-reset
 Sources/SwitcherHost/           Typed single-pass JSON stdio host for the Windows client
-Sources/SwitcherPlatform/       Win32 private ACLs, extended-path cleanup, and atomic writes
+Sources/SwitcherPlatform/       Win32 private ACLs, extended-path cleanup, atomic writes, and Credential Manager primitives
 windows/                        Native Windows WPF/tray client, adapters, and UI/integration checks
 Tests/                          Unified Swift Testing suite (core, transport, live subscriptions, macOS UI)
 scripts/                        Test runner, local packaging, and release verification scripts
@@ -98,4 +99,4 @@ docs/                           Architecture, shared-core protocol, testing, and
 
 ## License
 
-Released under the [MIT License](LICENSE). Independent open-source project; not affiliated with or endorsed by OpenAI.
+Released under the [MIT License](LICENSE). Independent open-source project; not affiliated with or endorsed by OpenAI or Google.

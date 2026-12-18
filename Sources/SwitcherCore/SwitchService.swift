@@ -26,17 +26,28 @@ public struct SwitchService: SwitchServicing {
 
     public func switchAccount(to targetID: UUID) async throws {
         let target: AccountProfile
-        let originalActiveID: UUID?
-        let originalProfile: AccountProfile?
         do {
             target = try await store.profile(id: targetID)
             // Activating it would silently put Codex on a different workspace than the label.
-            guard await !store.profileLoginHasRevertedWorkspace(id: targetID) else {
+            if target.provider == .codex, await store.profileLoginHasRevertedWorkspace(id: targetID) {
                 throw AccountStoreError.workspaceRevertedProfile
             }
         } catch {
             throw OperationError.stage(.activateTargetCredential, error)
         }
+
+        switch target.provider {
+        case .codex:
+            try await switchCodexAccount(to: target)
+        case .antigravity:
+            try await switchAntigravityAccount(to: target)
+        }
+    }
+
+    private func switchCodexAccount(to target: AccountProfile) async throws {
+        let targetID = target.id
+        let originalActiveID: UUID?
+        let originalProfile: AccountProfile?
 
         do {
             let registry = try await store.loadRegistry()
@@ -93,9 +104,9 @@ public struct SwitchService: SwitchServicing {
             }
         } catch {
             throw await restoringOriginalCredential(
-                originalActiveID: originalActiveID,
                 failedStage: .verifyTargetIdentity,
-                originalError: error
+                originalError: error,
+                restore: { try await restoreCodexCredential(originalActiveID: originalActiveID) }
             )
         }
 
@@ -103,9 +114,9 @@ public struct SwitchService: SwitchServicing {
             try await store.commitActiveAccountID(targetID)
         } catch {
             throw await restoringOriginalCredential(
-                originalActiveID: originalActiveID,
                 failedStage: .commitActiveAccountID,
-                originalError: error
+                originalError: error,
+                restore: { try await restoreCodexCredential(originalActiveID: originalActiveID) }
             )
         }
 
@@ -116,17 +127,102 @@ public struct SwitchService: SwitchServicing {
         }
     }
 
+    private func switchAntigravityAccount(to target: AccountProfile) async throws {
+        guard let agStore = store as? any AntigravityAccountStoring else {
+            throw OperationError.stage(.activateTargetCredential, AccountStoreError.profileNotFound)
+        }
+        let targetID = target.id
+        let originalActiveID: UUID?
+        let originalProfile: AccountProfile?
+
+        do {
+            let registry = try await store.loadRegistry()
+            originalActiveID = registry.activeAntigravityAccountID
+            if let activeID = registry.activeAntigravityAccountID {
+                guard let profile = registry.accounts.first(where: { $0.id == activeID && $0.provider == .antigravity }) else {
+                    throw AccountStoreError.activeProfileMissing
+                }
+                originalProfile = profile
+            } else {
+                guard await !agStore.activeAntigravityCredentialExists() else {
+                    throw AccountStoreError.activeProfileMissing
+                }
+                originalProfile = nil
+            }
+        } catch {
+            throw OperationError.stage(.saveCurrentCredential, error)
+        }
+
+        do {
+            if let originalProfile {
+                let identity = try await agStore.readActiveAntigravityIdentity()
+                guard identity.matches(originalProfile) else {
+                    throw AccountStoreError.activeCredentialMismatch
+                }
+                try await agStore.saveCurrentAntigravityCredential()
+            } else if await agStore.activeAntigravityCredentialExists() {
+                throw AccountStoreError.activeCredentialMismatch
+            }
+        } catch {
+            throw OperationError.stage(.saveCurrentCredential, error)
+        }
+
+        do {
+            try await agStore.activateTargetAntigravityCredential(id: targetID)
+        } catch {
+            throw OperationError.stage(.activateTargetCredential, error)
+        }
+
+        do {
+            let identity = try await agStore.readActiveAntigravityIdentity()
+            guard identity.matches(target) else {
+                throw AntigravityClientError.invalidCredential
+            }
+        } catch {
+            throw await restoringOriginalCredential(
+                failedStage: .verifyTargetIdentity,
+                originalError: error,
+                restore: { try await restoreAntigravityCredential(store: agStore, originalActiveID: originalActiveID) }
+            )
+        }
+
+        do {
+            try await agStore.commitActiveAccountID(targetID, for: .antigravity)
+        } catch {
+            throw await restoringOriginalCredential(
+                failedStage: .commitActiveAccountID,
+                originalError: error,
+                restore: { try await restoreAntigravityCredential(store: agStore, originalActiveID: originalActiveID) }
+            )
+        }
+    }
+
+    private func restoreCodexCredential(originalActiveID: UUID?) async throws {
+        if let originalActiveID {
+            try await store.restoreActiveCredential(id: originalActiveID)
+        } else {
+            try await store.clearActiveCredential()
+        }
+    }
+
+    private func restoreAntigravityCredential(
+        store agStore: any AntigravityAccountStoring,
+        originalActiveID: UUID?
+    ) async throws {
+        if let originalActiveID {
+            try await agStore.restoreActiveAntigravityCredential(id: originalActiveID)
+        } else {
+            try await agStore.clearActiveAntigravityCredential()
+        }
+    }
+
     private func restoringOriginalCredential(
-        originalActiveID: UUID?,
         failedStage: SwitchStage,
-        originalError: any Error
+        originalError: any Error,
+        restore: () async throws -> Void
     ) async -> OperationError {
         do {
-            if let originalActiveID {
-                try await store.restoreActiveCredential(id: originalActiveID)
-            } else {
-                try await store.clearActiveCredential()
-            }
+            try await restore()
             return OperationError.stage(failedStage, originalError)
         } catch let restorationError {
             return OperationError(

@@ -37,11 +37,17 @@ extension String {
 }
 
 public enum SwitcherVersion {
-    public static let current = "0.2.5"
+    public static let current = "0.2.6"
+}
+
+public enum AccountProvider: String, Codable, CaseIterable, Hashable, Sendable {
+    case codex
+    case antigravity
 }
 
 public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendable {
     public let id: UUID
+    public let provider: AccountProvider
     public var displayName: String
     public let email: String?
     public var accountID: String?
@@ -51,6 +57,7 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
 
     public init(
         id: UUID,
+        provider: AccountProvider = .codex,
         displayName: String,
         email: String?,
         accountID: String?,
@@ -58,9 +65,21 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
         lastUsedAt: Date? = nil,
         note: String? = nil
     ) {
-        self.id = id; self.displayName = displayName; self.email = email
+        self.id = id; self.provider = provider; self.displayName = displayName; self.email = email
         self.accountID = accountID; self.createdAt = createdAt; self.lastUsedAt = lastUsedAt
         self.note = note
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        provider = try container.decodeIfPresent(AccountProvider.self, forKey: .provider) ?? .codex
+        displayName = try container.decode(String.self, forKey: .displayName)
+        email = try container.decodeIfPresent(String.self, forKey: .email)
+        accountID = try container.decodeIfPresent(String.self, forKey: .accountID)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        lastUsedAt = try container.decodeIfPresent(Date.self, forKey: .lastUsedAt)
+        note = try container.decodeIfPresent(String.self, forKey: .note)
     }
 
     private var normalizedNote: String? {
@@ -113,13 +132,41 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
 
 public struct AccountRegistry: Codable, Equatable, Sendable {
     public var activeAccountID: UUID?
+    public var activeAntigravityAccountID: UUID?
     public var accounts: [AccountProfile]
 
-    public init(activeAccountID: UUID?, accounts: [AccountProfile]) {
-        self.activeAccountID = activeAccountID; self.accounts = accounts
+    public init(
+        activeAccountID: UUID?,
+        activeAntigravityAccountID: UUID? = nil,
+        accounts: [AccountProfile]
+    ) {
+        self.activeAccountID = activeAccountID
+        self.activeAntigravityAccountID = activeAntigravityAccountID
+        self.accounts = accounts
     }
 
-    public static let empty = AccountRegistry(activeAccountID: nil, accounts: [])
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        activeAccountID = try container.decodeIfPresent(UUID.self, forKey: .activeAccountID)
+        activeAntigravityAccountID = try container.decodeIfPresent(UUID.self, forKey: .activeAntigravityAccountID)
+        accounts = try container.decode([AccountProfile].self, forKey: .accounts)
+    }
+
+    public func activeAccountID(for provider: AccountProvider) -> UUID? {
+        switch provider {
+        case .codex: activeAccountID
+        case .antigravity: activeAntigravityAccountID
+        }
+    }
+
+    public mutating func setActiveAccountID(_ id: UUID?, for provider: AccountProvider) {
+        switch provider {
+        case .codex: activeAccountID = id
+        case .antigravity: activeAntigravityAccountID = id
+        }
+    }
+
+    public static let empty = AccountRegistry(activeAccountID: nil, activeAntigravityAccountID: nil, accounts: [])
 }
 
 public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -213,6 +260,28 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 }
 
+public struct UsageGroup: Codable, Equatable, Sendable {
+    public let name: String
+    public let remainingPercent: Int
+    public let resetsAt: Date
+    public let fiveHourRemainingPercent: Int?
+    public let fiveHourResetsAt: Date?
+
+    public init(
+        name: String,
+        remainingPercent: Int,
+        resetsAt: Date,
+        fiveHourRemainingPercent: Int? = nil,
+        fiveHourResetsAt: Date? = nil
+    ) {
+        self.name = name
+        self.remainingPercent = remainingPercent
+        self.resetsAt = resetsAt
+        self.fiveHourRemainingPercent = fiveHourRemainingPercent
+        self.fiveHourResetsAt = fiveHourResetsAt
+    }
+}
+
 public struct WeeklyUsage: Codable, Equatable, Sendable {
     public let remainingPercent: Int
     public let resetsAt: Date
@@ -220,6 +289,8 @@ public struct WeeklyUsage: Codable, Equatable, Sendable {
     public let fiveHourResetsAt: Date?
     public let resetCreditsRemaining: Int?
     public let resetCredits: [BankedResetCredit]?
+    public let primaryGroupName: String?
+    public let secondaryGroups: [UsageGroup]?
 
     public init(
         remainingPercent: Int,
@@ -227,7 +298,9 @@ public struct WeeklyUsage: Codable, Equatable, Sendable {
         fiveHourRemainingPercent: Int? = nil,
         fiveHourResetsAt: Date? = nil,
         resetCreditsRemaining: Int? = nil,
-        resetCredits: [BankedResetCredit]? = nil
+        resetCredits: [BankedResetCredit]? = nil,
+        primaryGroupName: String? = nil,
+        secondaryGroups: [UsageGroup]? = nil
     ) {
         self.remainingPercent = remainingPercent
         self.resetsAt = resetsAt
@@ -235,6 +308,8 @@ public struct WeeklyUsage: Codable, Equatable, Sendable {
         self.fiveHourResetsAt = fiveHourResetsAt
         self.resetCreditsRemaining = resetCreditsRemaining
         self.resetCredits = resetCredits
+        self.primaryGroupName = primaryGroupName
+        self.secondaryGroups = secondaryGroups
     }
 }
 
@@ -278,19 +353,25 @@ public enum UsageViewState: Equatable, Sendable {
 }
 
 public struct AccountIdentity: Equatable, Sendable {
+    public let provider: AccountProvider
     public let accountID: String?
     public let email: String?
 
-    public init(accountID: String?, email: String?) { self.accountID = accountID; self.email = email }
+    public init(provider: AccountProvider = .codex, accountID: String?, email: String?) {
+        self.provider = provider
+        self.accountID = accountID
+        self.email = email
+    }
 
     public var suggestedDisplayName: String {
         guard let email, let localPart = email.split(separator: "@").first else {
-            return "Codex Account"
+            return provider == .antigravity ? "Antigravity Account" : "Codex Account"
         }
         return String(localPart)
     }
 
     public func matches(_ profile: AccountProfile) -> Bool {
+        guard profile.provider == provider else { return false }
         if let expected = profile.accountID, let actual = accountID {
             guard expected == actual else { return false }
             if let expectedEmail = profile.email, let actualEmail = email {
@@ -367,11 +448,11 @@ public enum AccountStoreError: LocalizedError, Equatable, Sendable {
         case .activeProfileMissing:
             "No active account profile is configured."
         case .activeCredentialMissing:
-            "The active Codex auth.json file is missing."
+            "No active local account credential was found."
         case .activeCredentialMismatch:
-            "Codex is signed in to a different account than Switcher expects. No saved credential was overwritten. Use Register Current Account to associate the current login before switching."
+            "The active login belongs to a different account than Switcher expects. No saved credential was overwritten. Use Register Current Account to associate the current login before switching."
         case .targetCredentialMissing:
-            "The selected account has no saved auth.json file."
+            "The selected account has no saved credential file."
         case .duplicateAccount:
             "This account is already saved. Select the existing account instead."
         case .cannotRemoveActiveAccount:
@@ -422,6 +503,38 @@ public enum CodexClientError: LocalizedError, Equatable, Sendable {
             "No weekly Codex Usage window is available."
         case let .loginFailed(message):
             "Codex login failed: \(message)"
+        }
+    }
+}
+
+public enum AntigravityClientError: LocalizedError, Equatable, Sendable {
+    case executableNotFound
+    case processLaunchFailed(String)
+    case malformedResponse
+    case invalidCredential
+    case usageUnavailable(String)
+    case loginFailed(String)
+    case keychainError(String)
+    case timeout
+
+    public var errorDescription: String? {
+        switch self {
+        case .executableNotFound:
+            "The Antigravity executable could not be found."
+        case let .processLaunchFailed(message):
+            "Antigravity failed to start: \(message)"
+        case .malformedResponse:
+            "Antigravity returned malformed JSON."
+        case .invalidCredential:
+            "The Antigravity credential is missing or invalid."
+        case let .usageUnavailable(message):
+            message
+        case let .loginFailed(message):
+            "Antigravity login failed: \(message)"
+        case let .keychainError(message):
+            "Antigravity credential storage error: \(message)"
+        case .timeout:
+            "Antigravity did not respond before the timeout."
         }
     }
 }

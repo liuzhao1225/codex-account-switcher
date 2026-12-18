@@ -158,6 +158,7 @@ struct BackgroundPollingAndSettingsTests {
             environment: [
                 "CODEX_SWITCHER_DATA_HOME": dataURL.path,
                 "CODEX_HOME": activeURL.path,
+                "ANTIGRAVITY_HOME": root.appendingPathComponent("antigravity").path,
             ],
             writeOutput: { collector.append($0) }
         )
@@ -205,6 +206,7 @@ struct BackgroundPollingAndSettingsTests {
             environment: [
                 "CODEX_SWITCHER_DATA_HOME": dataURL.path,
                 "CODEX_HOME": activeURL.path,
+                "ANTIGRAVITY_HOME": root.appendingPathComponent("antigravity").path,
             ],
             writeOutput: { collector.append($0) }
         )
@@ -243,6 +245,7 @@ struct BackgroundPollingAndSettingsTests {
             environment: [
                 "CODEX_SWITCHER_DATA_HOME": dataURL.path,
                 "CODEX_HOME": activeURL.path,
+                "ANTIGRAVITY_HOME": root.appendingPathComponent("antigravity").path,
             ],
             writeOutput: { collector.append($0) }
         )
