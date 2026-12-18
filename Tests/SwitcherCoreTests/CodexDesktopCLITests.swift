@@ -13,7 +13,12 @@ struct CodexDesktopCLITests {
             base + "OpenAI.Codex_9.0.0.0_x64__2p2nqsd0c76g0",
         ]
         #expect(CodexDesktopPackage.version(ofPackageRoot: roots[0]) == [26, 1209, 5187, 0])
-        let ordered = CodexDesktopPackage.bundledCLIs(inPackageRoots: roots)
+        // Parse Windows versions above, then exercise file URLs with native directory separators.
+        let nativeRoots = roots.map { root in
+            let folder = String(root.dropFirst(base.count))
+            return FileManager.default.temporaryDirectory.appendingPathComponent(folder, isDirectory: true).path
+        }
+        let ordered = CodexDesktopPackage.bundledCLIs(inPackageRoots: nativeRoots)
         #expect(ordered.map { $0.deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().lastPathComponent } == [
             "OpenAI.Codex_26.1213.120.0_x64__2p2nqsd0c76g0",
