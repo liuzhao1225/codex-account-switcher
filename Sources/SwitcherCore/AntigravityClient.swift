@@ -179,10 +179,14 @@ public final class AntigravityClient: AntigravityAccountClient {
             var fiveHourReset: Date?
 
             for bucket in buckets {
-                guard let fraction = Self.doubleValue(bucket["remaining_fraction"]),
-                      let resetString = bucket["reset_time"] as? String,
-                      let resetDate = ISO8601Timestamp.parse(resetString)
-                else { continue }
+                guard let fraction = Self.doubleValue(bucket["remaining_fraction"]) else { continue }
+                let resetDate: Date?
+                if let resetString = bucket["reset_time"] as? String, !resetString.trimmedFast().isEmpty {
+                    guard let parsed = ISO8601Timestamp.parse(resetString) else { continue }
+                    resetDate = parsed
+                } else {
+                    resetDate = nil
+                }
                 let percent = max(0, min(100, Int((fraction * 100.0).rounded())))
                 let window = (bucket["window"] as? String)?.trimmedFast().lowercased() ?? ""
                 let id = (bucket["id"] as? String)?.trimmedFast().lowercased() ?? ""
@@ -195,7 +199,7 @@ public final class AntigravityClient: AntigravityAccountClient {
                 }
             }
 
-            if let weeklyPercent, let weeklyReset {
+            if let weeklyPercent {
                 parsedGroups.append(UsageGroup(
                     name: Self.shortGroupName(name),
                     remainingPercent: weeklyPercent,
@@ -203,7 +207,7 @@ public final class AntigravityClient: AntigravityAccountClient {
                     fiveHourRemainingPercent: fiveHourPercent,
                     fiveHourResetsAt: fiveHourReset
                 ))
-            } else if let fiveHourPercent, let fiveHourReset {
+            } else if let fiveHourPercent {
                 parsedGroups.append(UsageGroup(
                     name: Self.shortGroupName(name),
                     remainingPercent: fiveHourPercent,

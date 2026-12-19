@@ -301,8 +301,8 @@ public sealed class MainWindow : Window
             var staleError = row.UsageStatus == "stale" && !string.IsNullOrEmpty(row.UsageError) ? row.UsageError : null;
             var isAg = row.Profile.IsAntigravity;
             UIElement headerRight;
-            if (row.Usage != null && !State.Settings.ShowsFiveHourUsage && !(isAg && row.Usage.SecondaryGroups is { Length: > 0 })) {
-                var reset = Text(Reset(row.Usage.ResetsAt), 10.5, muted: true);
+            if (row.Usage?.ResetsAt is { } headerResetsAt && !State.Settings.ShowsFiveHourUsage && !(isAg && row.Usage.SecondaryGroups is { Length: > 0 })) {
+                var reset = Text(Reset(headerResetsAt)!, 10.5, muted: true);
                 reset.Margin = new Thickness(7, 0, 0, 0);
                 headerRight = reset;
             } else if (staleError != null) {
@@ -319,7 +319,8 @@ public sealed class MainWindow : Window
                         details.Children.Add(UsageLine(T("five_hour"), five, Reset(time, false)));
                     details.Children.Add(UsageLine(T(State.Settings.ShowsFiveHourUsage ? "weekly" : "usage"), usage.RemainingPercent,
                         State.Settings.ShowsFiveHourUsage ? Reset(usage.ResetsAt) : null,
-                        staleWarning: !State.Settings.ShowsFiveHourUsage ? staleError : null));
+                        staleWarning: !State.Settings.ShowsFiveHourUsage ? staleError : null,
+                        showLeftSuffix: !State.Settings.ShowsFiveHourUsage));
                 }
                 details.ToolTip = row.UsageError;
             } else if (row.WorkspaceReverted) {
@@ -412,13 +413,13 @@ public sealed class MainWindow : Window
         var primaryLabel = !string.IsNullOrEmpty(usage.PrimaryGroupName) ? usage.PrimaryGroupName! : "Gemini";
         var hasSecondary = usage.SecondaryGroups is { Length: > 0 };
         if (State.Settings.ShowsFiveHourUsage) {
-            if (usage.FiveHourRemainingPercent is { } five && usage.FiveHourResetsAt is { } time)
-                details.Children.Add(UsageLine($"{primaryLabel} {T("five_hour")}", five, Reset(time, false)));
+            if (usage.FiveHourRemainingPercent is { } five)
+                details.Children.Add(UsageLine($"{primaryLabel} {T("five_hour")}", five, Reset(usage.FiveHourResetsAt, false)));
             details.Children.Add(UsageLine($"{primaryLabel} {T("weekly")}", usage.RemainingPercent, Reset(usage.ResetsAt)));
             if (usage.SecondaryGroups is { } groups) {
                 foreach (var group in groups) {
-                    if (group.FiveHourRemainingPercent is { } gFive && group.FiveHourResetsAt is { } gTime)
-                        details.Children.Add(UsageLine($"{group.Name} {T("five_hour")}", gFive, Reset(gTime, false)));
+                    if (group.FiveHourRemainingPercent is { } gFive)
+                        details.Children.Add(UsageLine($"{group.Name} {T("five_hour")}", gFive, Reset(group.FiveHourResetsAt, false)));
                     details.Children.Add(UsageLine($"{group.Name} {T("weekly")}", group.RemainingPercent, Reset(group.ResetsAt)));
                 }
             }
@@ -428,7 +429,7 @@ public sealed class MainWindow : Window
                 details.Children.Add(UsageLine(group.Name, group.RemainingPercent, Reset(group.ResetsAt)));
             }
         } else {
-            details.Children.Add(UsageLine(primaryLabel, usage.RemainingPercent, null, staleWarning: staleError));
+            details.Children.Add(UsageLine(primaryLabel, usage.RemainingPercent, null, staleWarning: staleError, showLeftSuffix: true));
         }
     }
 
@@ -486,8 +487,10 @@ public sealed class MainWindow : Window
         return warning;
     }
 
-    private string Reset(DateTimeOffset date, bool includeDate = true) => T("resets") + " " + date.ToLocalTime().ToString(includeDate ? "MMM d HH:mm" : "HH:mm", CultureInfo.CurrentCulture);
-    private Grid UsageLine(string title, int percent, string? reset, string? staleWarning = null)
+    private string? Reset(DateTimeOffset? date, bool includeDate = true) => date is { } value
+        ? T("resets") + " " + value.ToLocalTime().ToString(includeDate ? "MMM d HH:mm" : "HH:mm", CultureInfo.CurrentCulture)
+        : null;
+    private Grid UsageLine(string title, int percent, string? reset, string? staleWarning = null, bool showLeftSuffix = false)
     {
         var grid = new Grid { Margin = new Thickness(0, 5, 0, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -504,7 +507,10 @@ public sealed class MainWindow : Window
         var fill = new Border { Background = B("Accent"), CornerRadius = new CornerRadius(1), HorizontalAlignment = HorizontalAlignment.Left };
         track.SizeChanged += (_, _) => fill.Width = track.ActualWidth * percent / 100.0; track.Children.Add(fill);
         AutomationProperties.SetName(track, title + " " + percent + "%"); Grid.SetColumn(track, 1); grid.Children.Add(track);
-        var remaining = Text(reset == null ? percent + T("left") : percent + "%  " + reset, reset == null ? 10.5 : 9.5, muted: true);
+        var remainingText = reset != null
+            ? percent + "%  " + reset
+            : (showLeftSuffix ? percent + T("left") : percent + "%");
+        var remaining = Text(remainingText, showLeftSuffix && reset == null ? 10.5 : 9.5, muted: true);
         Grid.SetColumn(remaining, 2); grid.Children.Add(remaining); return grid;
     }
     private void Confirmation(StackPanel body)

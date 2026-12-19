@@ -163,6 +163,52 @@ struct MenuBarPopoverTests {
         #expect(expanded.height > compact.height)
     }
 
+    @Test(arguments: [true, false])
+    func antigravityRowsWithoutResetTimeSizeStablyInCompactAndExpandedModes(allMissingReset: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "popover-ag-no-reset-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "home"))
+
+        let agProfile = AccountProfile(
+            id: UUID(), provider: .antigravity, displayName: "AG Full",
+            email: "full@example.test", accountID: "full@example.test", createdAt: Date()
+        )
+        let agHome = try await store.createProfileDirectory(id: agProfile.id)
+        try Data(#"{"token":{"refresh_token":"r"},"id_token_email":"full@example.test"}"#.utf8)
+            .write(to: agHome.appending(path: AntigravityCredential.tokenFileName))
+        try await store.addProfile(agProfile)
+        try await store.cacheWeeklyUsage(
+            WeeklyUsage(
+                remainingPercent: allMissingReset ? 100 : 42,
+                resetsAt: allMissingReset ? nil : Date().addingTimeInterval(172_800),
+                fiveHourRemainingPercent: allMissingReset ? 100 : 75,
+                fiveHourResetsAt: allMissingReset ? nil : Date().addingTimeInterval(7_200),
+                primaryGroupName: "Gemini",
+                secondaryGroups: [
+                    UsageGroup(
+                        name: "Claude",
+                        remainingPercent: 100,
+                        resetsAt: nil,
+                        fiveHourRemainingPercent: 100,
+                        fiveHourResetsAt: nil
+                    ),
+                ]
+            ),
+            profileID: agProfile.id
+        )
+
+        let model = AppModel(store: store, codex: LayoutClient(), switchService: LayoutSwitch())
+        await model.start()
+        let compact = NSHostingController(rootView: MenuBarPopover(model: model, updater: AppUpdater()))
+            .sizeThatFits(in: NSSize(width: 400, height: 0))
+        await model.setShowsFiveHourUsage(true)
+        let expanded = NSHostingController(rootView: MenuBarPopover(model: model, updater: AppUpdater()))
+            .sizeThatFits(in: NSSize(width: 400, height: 0))
+
+        #expect(compact.width == 400 && expanded.width == 400)
+        #expect(compact.height > 0 && expanded.height > compact.height)
+    }
+
     private func makeModel(root: URL, accountCount: Int) async throws -> AppModel {
         let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "home"))
         for index in 0..<accountCount {

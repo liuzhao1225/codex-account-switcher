@@ -263,14 +263,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
 public struct UsageGroup: Codable, Equatable, Sendable {
     public let name: String
     public let remainingPercent: Int
-    public let resetsAt: Date
+    public let resetsAt: Date?
     public let fiveHourRemainingPercent: Int?
     public let fiveHourResetsAt: Date?
 
     public init(
         name: String,
         remainingPercent: Int,
-        resetsAt: Date,
+        resetsAt: Date? = nil,
         fiveHourRemainingPercent: Int? = nil,
         fiveHourResetsAt: Date? = nil
     ) {
@@ -284,7 +284,7 @@ public struct UsageGroup: Codable, Equatable, Sendable {
 
 public struct WeeklyUsage: Codable, Equatable, Sendable {
     public let remainingPercent: Int
-    public let resetsAt: Date
+    public let resetsAt: Date?
     public let fiveHourRemainingPercent: Int?
     public let fiveHourResetsAt: Date?
     public let resetCreditsRemaining: Int?
@@ -294,7 +294,7 @@ public struct WeeklyUsage: Codable, Equatable, Sendable {
 
     public init(
         remainingPercent: Int,
-        resetsAt: Date,
+        resetsAt: Date? = nil,
         fiveHourRemainingPercent: Int? = nil,
         fiveHourResetsAt: Date? = nil,
         resetCreditsRemaining: Int? = nil,

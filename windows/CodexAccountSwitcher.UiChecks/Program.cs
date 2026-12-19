@@ -199,6 +199,83 @@ internal static class Program
             };
             window.Navigate("accounts");
             window.UpdateLayout();
+
+            // Antigravity groups at 100% with missing reset_time (partial and all groups).
+            var agId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+            var agResetTime = new DateTimeOffset(2026, 12, 20, 7, 49, 53, TimeSpan.Zero);
+            var agFiveHourResetTime = new DateTimeOffset(2026, 12, 17, 15, 50, 39, TimeSpan.Zero);
+            var agProfile = new Profile(agId, "AG User", "ag@example.test", Provider: "antigravity");
+
+            // 1. Some groups missing reset_time (Gemini has reset_time, Claude is 100% without reset_time).
+            var agPartialUsage = new Usage(42, agResetTime, 75, agFiveHourResetTime,
+                PrimaryGroupName: "Gemini",
+                SecondaryGroups: [new UsageGroup("Claude", 100, ResetsAt: null, FiveHourRemainingPercent: 100, FiveHourResetsAt: null)]);
+            client.State = client.State with {
+                Accounts = [new AccountRow(agProfile, "A", agPartialUsage, null, "loaded")],
+                ActiveAntigravityAccountID = agId,
+                Settings = client.State.Settings with { ShowsFiveHourUsage = false },
+            };
+            window.Navigate("accounts");
+            window.UpdateLayout();
+            Assert(All<TextBlock>(window).Any(text => text.Text == "Gemini"),
+                "Compact Antigravity row must show Gemini when Claude lacks reset_time.");
+            Assert(All<TextBlock>(window).Any(text => text.Text == "Claude"),
+                "Compact Antigravity row must show Claude even when reset_time is missing.");
+            Assert(All<TextBlock>(window).Any(text => text.Text == "100%"),
+                "Group missing reset_time must show 100% without reset text.");
+            Assert(All<TextBlock>(window).Count(text => text.Text.Contains("重置于")) == 1,
+                "Only the group with reset_time should show reset text in compact mode.");
+
+            client.State = client.State with { Settings = client.State.Settings with { ShowsFiveHourUsage = true } };
+            window.Navigate("accounts");
+            window.UpdateLayout();
+            Assert(All<TextBlock>(window).Any(text => text.Text == "Gemini 5 小时")
+                && All<TextBlock>(window).Any(text => text.Text == "Gemini 7 天")
+                && All<TextBlock>(window).Any(text => text.Text == "Claude 5 小时")
+                && All<TextBlock>(window).Any(text => text.Text == "Claude 7 天"),
+                "Expanded Antigravity row must show both 5h and 7d bars for groups missing reset_time.");
+            Assert(All<TextBlock>(window).Count(text => text.Text == "100%") == 2,
+                "Both 5h and 7d rows of the group missing reset_time must show 100% without reset text.");
+            Assert(All<TextBlock>(window).Count(text => text.Text.Contains("重置于")) == 2,
+                "Only Gemini's 5h and 7d rows should show reset text in expanded mode.");
+
+            // 2. All groups missing reset_time (both Gemini and Claude at 100% with null resetsAt).
+            var agAllMissingJson = """
+            {"remainingPercent":100,"fiveHourRemainingPercent":100,"primaryGroupName":"Gemini","secondaryGroups":[{"name":"Claude","remainingPercent":100,"fiveHourRemainingPercent":100}]}
+            """;
+            var agAllMissingUsage = JsonSerializer.Deserialize<Usage>(agAllMissingJson, AccountSnapshot.JsonOptions);
+            Assert(agAllMissingUsage != null && agAllMissingUsage.ResetsAt == null
+                && agAllMissingUsage.SecondaryGroups?.Length == 1 && agAllMissingUsage.SecondaryGroups[0].ResetsAt == null,
+                "Usage DTO must deserialize omitted resetsAt cleanly.");
+            client.State = client.State with {
+                Accounts = [new AccountRow(agProfile, "A", agAllMissingUsage, null, "loaded")],
+                Settings = client.State.Settings with { ShowsFiveHourUsage = false },
+            };
+            window.Navigate("accounts");
+            window.UpdateLayout();
+            Assert(All<TextBlock>(window).Any(text => text.Text == "Gemini")
+                && All<TextBlock>(window).Any(text => text.Text == "Claude"),
+                "Compact Antigravity row must show all groups when all reset_time fields are missing.");
+            Assert(All<TextBlock>(window).Count(text => text.Text == "100%") == 2,
+                "All groups missing reset_time must show 100% in compact mode.");
+            Assert(!All<TextBlock>(window).Any(text => text.Text.Contains("重置于")),
+                "No reset text should be shown when all groups lack reset_time in compact mode.");
+
+            client.State = client.State with { Settings = client.State.Settings with { ShowsFiveHourUsage = true } };
+            window.Navigate("accounts");
+            window.UpdateLayout();
+            Assert(All<TextBlock>(window).Count(text => text.Text == "100%") == 4,
+                "All four 5h/7d rows must show 100% when all groups lack reset_time in expanded mode.");
+            Assert(!All<TextBlock>(window).Any(text => text.Text.Contains("重置于")),
+                "No reset text should be shown when all groups lack reset_time in expanded mode.");
+
+            client.State = client.State with {
+                Accounts = originalAccounts,
+                ActiveAntigravityAccountID = null,
+                Settings = client.State.Settings with { ShowsFiveHourUsage = true },
+            };
+            window.Navigate("accounts");
+            window.UpdateLayout();
             var closed = false; window.Closed += (_, _) => closed = true;
             var beforeClose = client.Commands.Count;
             window.Close();

@@ -132,8 +132,9 @@ struct AccountRow: View, @preconcurrency Equatable {
                     Spacer(minLength: 4)
                     if let usage = usageState.displayedUsage,
                        !showsFiveHourUsage,
-                       !(account.provider == .antigravity && !(usage.secondaryGroups?.isEmpty ?? true)) {
-                        Text(resetText(for: usage.resetsAt, includesDate: true, formatters: fmt))
+                       !(account.provider == .antigravity && !(usage.secondaryGroups?.isEmpty ?? true)),
+                       let resetsAt = usage.resetsAt {
+                        Text(resetText(for: resetsAt, includesDate: true, formatters: fmt))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -217,12 +218,11 @@ struct AccountRow: View, @preconcurrency Equatable {
         let secondaryGroups = usage.secondaryGroups ?? []
         if showsFiveHourUsage {
             VStack(spacing: 5) {
-                if let remaining = usage.fiveHourRemainingPercent,
-                   let resetsAt = usage.fiveHourResetsAt {
+                if let remaining = usage.fiveHourRemainingPercent {
                     limitRow(
                         title: "\(primaryLabel) \(text("five_hour"))",
                         remainingPercent: remaining,
-                        resetsAt: resetsAt,
+                        resetsAt: usage.fiveHourResetsAt,
                         includesDate: false,
                         formatters: fmt,
                         labelWidth: 64
@@ -237,12 +237,11 @@ struct AccountRow: View, @preconcurrency Equatable {
                     labelWidth: 64
                 )
                 ForEach(secondaryGroups, id: \.name) { group in
-                    if let remaining = group.fiveHourRemainingPercent,
-                       let resetsAt = group.fiveHourResetsAt {
+                    if let remaining = group.fiveHourRemainingPercent {
                         limitRow(
                             title: "\(group.name) \(text("five_hour"))",
                             remainingPercent: remaining,
-                            resetsAt: resetsAt,
+                            resetsAt: group.fiveHourResetsAt,
                             includesDate: false,
                             formatters: fmt,
                             labelWidth: 64
@@ -330,7 +329,7 @@ struct AccountRow: View, @preconcurrency Equatable {
     private func limitRow(
         title: String,
         remainingPercent: Int,
-        resetsAt: Date,
+        resetsAt: Date?,
         includesDate: Bool,
         formatters fmt: Formatters,
         labelWidth: CGFloat = 38
@@ -351,11 +350,13 @@ struct AccountRow: View, @preconcurrency Equatable {
                 .foregroundStyle(.secondary)
                 .frame(width: 31, alignment: .trailing)
 
-            Text(resetText(for: resetsAt, includesDate: includesDate, formatters: fmt))
-                .font(.system(size: 9.5).monospacedDigit())
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+            if let resetsAt {
+                Text(resetText(for: resetsAt, includesDate: includesDate, formatters: fmt))
+                    .font(.system(size: 9.5).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
         }
     }
 
