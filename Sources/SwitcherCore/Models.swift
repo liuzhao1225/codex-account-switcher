@@ -37,7 +37,7 @@ extension String {
 }
 
 public enum SwitcherVersion {
-    public static let current = "0.2.6"
+    public static let current = "0.2.7"
 }
 
 public enum AccountProvider: String, Codable, CaseIterable, Hashable, Sendable {
