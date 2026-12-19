@@ -80,6 +80,125 @@ struct AntigravityTests {
         }
     }
 
+    @Test func parsesAntigravityUsageWhenSomeGroupsMissResetTime() throws {
+        let sample = """
+        {
+          "conversation_id": "",
+          "status": "SUCCESS",
+          "command": {
+            "name": "usage",
+            "data": {
+              "groups": [
+                {
+                  "name": "Gemini Models",
+                  "buckets": [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.42, "reset_time": "2026-12-20T07:49:53Z"},
+                    {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.75, "reset_time": "2026-12-17T15:50:39Z"}
+                  ]
+                },
+                {
+                  "name": "Claude and GPT models",
+                  "buckets": [
+                    {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 1},
+                    {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 1}
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """
+        let usage = try AntigravityClient.parseUsageJSON(Data(sample.utf8))
+        #expect(usage.primaryGroupName == "Gemini")
+        #expect(usage.remainingPercent == 42)
+        #expect(usage.resetsAt == ISO8601Timestamp.parse("2026-12-20T07:49:53Z"))
+        #expect(usage.fiveHourRemainingPercent == 75)
+        #expect(usage.fiveHourResetsAt == ISO8601Timestamp.parse("2026-12-17T15:50:39Z"))
+
+        let secondary = try #require(usage.secondaryGroups)
+        #expect(secondary.count == 1)
+        #expect(secondary[0].name == "Claude")
+        #expect(secondary[0].remainingPercent == 100)
+        #expect(secondary[0].resetsAt == nil)
+        #expect(secondary[0].fiveHourRemainingPercent == 100)
+        #expect(secondary[0].fiveHourResetsAt == nil)
+
+        // Verify cache/snapshot JSON round-trip preserves nil resetsAt alongside present resetsAt.
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = ISO8601Timestamp.encodeDateStrategy
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = ISO8601Timestamp.decodeDateStrategy
+        let roundTripped = try decoder.decode(WeeklyUsage.self, from: encoder.encode(usage))
+        #expect(roundTripped == usage)
+    }
+
+    @Test func parsesAntigravityUsageWhenAllGroupsMissResetTime() throws {
+        let sample = """
+        {
+          "conversation_id": "",
+          "status": "SUCCESS",
+          "command": {
+            "name": "usage",
+            "data": {
+              "groups": [
+                {
+                  "name": "Gemini Models",
+                  "buckets": [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 1, "reset_time": null},
+                    {"id": "gemini-5h", "window": "5h", "remaining_fraction": 1, "reset_time": ""}
+                  ]
+                },
+                {
+                  "name": "Claude and GPT models",
+                  "buckets": [
+                    {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1},
+                    {"id": "3p-5h", "window": "5h", "remaining_fraction": 1}
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """
+        let usage = try AntigravityClient.parseUsageJSON(Data(sample.utf8))
+        #expect(usage.primaryGroupName == "Gemini")
+        #expect(usage.remainingPercent == 100)
+        #expect(usage.resetsAt == nil)
+        #expect(usage.fiveHourRemainingPercent == 100)
+        #expect(usage.fiveHourResetsAt == nil)
+
+        let secondary = try #require(usage.secondaryGroups)
+        #expect(secondary.count == 1)
+        #expect(secondary[0].name == "Claude")
+        #expect(secondary[0].remainingPercent == 100)
+        #expect(secondary[0].resetsAt == nil)
+        #expect(secondary[0].fiveHourRemainingPercent == 100)
+        #expect(secondary[0].fiveHourResetsAt == nil)
+
+        // A non-empty malformed reset_time string is still rejected rather than silently accepted.
+        let malformedReset = """
+        {
+          "status": "SUCCESS",
+          "command": {
+            "name": "usage",
+            "data": {
+              "groups": [
+                {
+                  "name": "Gemini Models",
+                  "buckets": [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 1, "reset_time": "not-a-date"}
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """
+        #expect(throws: AntigravityClientError.usageUnavailable("Antigravity did not return usable quota buckets.")) {
+            _ = try AntigravityClient.parseUsageJSON(Data(malformedReset.utf8))
+        }
+    }
+
     @Test func legacyAccountsJSONDefaultsProviderToCodex() throws {
         let legacyJSON = """
         {
