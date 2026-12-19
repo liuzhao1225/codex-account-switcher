@@ -289,6 +289,7 @@ public struct WeeklyUsage: Codable, Equatable, Sendable {
     public let fiveHourResetsAt: Date?
     public let resetCreditsRemaining: Int?
     public let resetCredits: [BankedResetCredit]?
+    public let codexCreditBalance: String?
     public let primaryGroupName: String?
     public let secondaryGroups: [UsageGroup]?
 
@@ -300,7 +301,8 @@ public struct WeeklyUsage: Codable, Equatable, Sendable {
         resetCreditsRemaining: Int? = nil,
         resetCredits: [BankedResetCredit]? = nil,
         primaryGroupName: String? = nil,
-        secondaryGroups: [UsageGroup]? = nil
+        secondaryGroups: [UsageGroup]? = nil,
+        codexCreditBalance: String? = nil
     ) {
         self.remainingPercent = remainingPercent
         self.resetsAt = resetsAt
@@ -308,6 +310,7 @@ public struct WeeklyUsage: Codable, Equatable, Sendable {
         self.fiveHourResetsAt = fiveHourResetsAt
         self.resetCreditsRemaining = resetCreditsRemaining
         self.resetCredits = resetCredits
+        self.codexCreditBalance = codexCreditBalance
         self.primaryGroupName = primaryGroupName
         self.secondaryGroups = secondaryGroups
     }

@@ -78,6 +78,9 @@ internal static class Program
             Assert(!All<TextBlock>(window).Any(text => text.Text == "当前"), "Home uses selection color, not active labels.");
             Assert(All<TextBlock>(window).Any(text => text.Text == "重置次数: 2"), "Home shows the reported reset count beneath usage.");
             Assert(All<TextBlock>(window).Any(text => text.Text == "重置次数: 未知"), "Missing reset count must not be shown as zero.");
+            var creditBalances = All<TextBlock>(window).Where(text => text.Text.StartsWith("Codex 点数:", StringComparison.Ordinal)).ToArray();
+            Assert(creditBalances.Length == 1 && creditBalances[0].Text == "Codex 点数: 45910.76",
+                "Home shows the reported Codex credit balance and omits the label when unavailable.");
             var liveSubBlock = All<TextBlock>(window).SingleOrDefault(text => text.Text == "有效至 2099-10-17");
             Assert(liveSubBlock != null && liveSubBlock.ToolTip is string liveTip
                 && liveTip.Contains("自动续费：已开启") && liveTip.Contains("欠费状态：否")
@@ -547,12 +550,13 @@ internal static class Program
                 "pending", RequiresUpdateImmediately: true, RefreshError: "Network timeout",
                 HistoricalActiveUntil: until, HistoricalLastChecked: time);
             State = new([
-                new(new(id, "Personal", "personal@example.test"), "P", new(83, time, 91, time.AddHours(-2), 2), null,
+                new(new(id, "Personal", "personal@example.test"), "P", new(83, time, 91, time.AddHours(-2), 2, CodexCreditBalance: "45910.76"), null,
                     "loaded", SubscriptionView: personalSub),
                 new(new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Studio", "studio@example.test"), "S", new(56, time.AddHours(1), 68, time.AddHours(-1)), null,
                     SubscriptionView: studioSub)
             ], id, new("simplifiedChinese"), false, false, true, null, new() {
                 ["usage"] = "用量", ["resets"] = "重置于", ["reset_credits"] = "重置次数", ["unknown"] = "未知", ["left"] = "% 剩余", ["manage"] = "管理账号", ["settings"] = "设置", ["quit"] = "退出应用",
+                ["codex_credits"] = "Codex 点数",
                 ["subscription_live_pending"] = "订阅日期：待同步", ["subscription_live_until"] = "有效至 %@",
                 ["subscription_live_active"] = "订阅已生效", ["subscription_live_inactive"] = "无有效订阅",
                 ["subscription_live_free"] = "免费方案", ["subscription_live_needs_update"] = "待更新",
