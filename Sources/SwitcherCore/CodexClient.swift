@@ -891,16 +891,59 @@ private actor JSONRPCSession {
     }
 }
 
+/// The Codex CLI shipped inside the Codex Desktop Store package on Windows.
+enum CodexDesktopPackage {
+    static let familyName = "OpenAI.Codex_2p2nqsd0c76g0"
+    static let bundledCLIPath = "app/resources/codex.exe"
+
+    /// Bundled CLIs of the installed Codex Desktop package, newest package first. Package folders
+    /// are versioned and change with every Desktop update, so they are looked up on each launch.
+    static func bundledCLIs() -> [URL] {
+        #if os(Windows)
+        var buffer = [CChar](repeating: 0, count: 32_768)
+        guard switcher_package_roots(familyName, &buffer, buffer.count) == 0 else { return [] }
+        let text = String(decoding: buffer.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return bundledCLIs(inPackageRoots: text.split(separator: "\n").map(String.init))
+        #else
+        return []
+        #endif
+    }
+
+    static func bundledCLIs(inPackageRoots roots: [String]) -> [URL] {
+        roots.sorted { version(ofPackageRoot: $1).lexicographicallyPrecedes(version(ofPackageRoot: $0)) }
+            .map { URL(fileURLWithPath: $0).appendingPathComponent(bundledCLIPath) }
+    }
+
+    /// `…\OpenAI.Codex_26.1209.5187.0_x64__2p2nqsd0c76g0` → `[26, 1209, 5187, 0]`.
+    static func version(ofPackageRoot root: String) -> [Int] {
+        let folder = root.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last ?? ""
+        let fields = folder.split(separator: "_", omittingEmptySubsequences: false)
+        guard fields.count > 1 else { return [] }
+        return fields[1].split(separator: ".").compactMap { Int($0) }
+    }
+}
+
 public struct CodexExecutableLocator: Sendable {
     public let explicitURL: URL?
     private let desktopApplicationURLs: [URL]
+    private let desktopBundledCLIs: @Sendable () -> [URL]
 
     public init(explicitURL: URL? = nil, desktopApplicationURLs: [URL] = [
         URL(fileURLWithPath: "/Applications/Codex.app"),
         URL(fileURLWithPath: "/Applications/ChatGPT.app"),
     ]) {
+        self.init(explicitURL: explicitURL, desktopApplicationURLs: desktopApplicationURLs,
+                  desktopBundledCLIs: { CodexDesktopPackage.bundledCLIs() })
+    }
+
+    init(
+        explicitURL: URL? = nil,
+        desktopApplicationURLs: [URL] = [],
+        desktopBundledCLIs: @escaping @Sendable () -> [URL]
+    ) {
         self.explicitURL = explicitURL
         self.desktopApplicationURLs = desktopApplicationURLs
+        self.desktopBundledCLIs = desktopBundledCLIs
     }
 
     public func locate(environment: [String: String] = ProcessInfo.processInfo.environment) throws -> URL {
@@ -923,6 +966,14 @@ public struct CodexExecutableLocator: Sendable {
             }
             guard isExecutable(executable) else { throw CodexClientError.executableNotFound }
             return (URL(fileURLWithPath: executable), false)
+        }
+        // Codex Desktop writes the logins this app saves, and its bundled CLI is the one that
+        // understands them: workspace routing and banked reset credits are missing from older
+        // CLIs, and a `codex` on PATH (often a global npm install) can lag far behind Desktop.
+        // Setting CODEX_CLI_PATH (even to plain `codex`) still selects another CLI.
+        if command == nil || command == "",
+           let bundled = desktopBundledCLIs().first(where: { isExecutable($0.path) }) {
+            return (bundled, false)
         }
         for directory in (environment["Path"] ?? environment["PATH"] ?? "").split(separator: ";") {
             let dirURL = URL(fileURLWithPath: String(directory))

@@ -322,6 +322,12 @@ public sealed class MainWindow : Window
                         staleWarning: !State.Settings.ShowsFiveHourUsage ? staleError : null));
                 }
                 details.ToolTip = row.UsageError;
+            } else if (row.WorkspaceReverted) {
+                var signIn = Text(T("workspace_reselect"), 10.5);
+                signIn.Foreground = B("Warning");
+                signIn.ToolTip = row.UsageError;
+                AutomationProperties.SetHelpText(signIn, row.UsageError ?? "");
+                details.Children.Add(signIn);
             } else { var missing = Text(row.UsageStatus == "idle" ? T("usage") + " —" : T("usage_unavailable"), 10.5, muted: true); missing.ToolTip = row.UsageError; details.Children.Add(missing); }
             if (!isAg) {
                 UIElement accountInfo = BuildSubscriptionLine(row);

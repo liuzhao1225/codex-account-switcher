@@ -91,6 +91,8 @@ struct AccountRow: View, @preconcurrency Equatable {
     let isActive: Bool
     let language: AppLanguage
     let showsFiveHourUsage: Bool
+    /// The saved login fell back to another workspace; it must be chosen again in Codex.
+    var workspaceReverted = false
     var now: Date = Date()
 
     static func == (lhs: AccountRow, rhs: AccountRow) -> Bool {
@@ -100,7 +102,8 @@ struct AccountRow: View, @preconcurrency Equatable {
               lhs.subscriptionState == rhs.subscriptionState,
               lhs.isActive == rhs.isActive,
               lhs.language == rhs.language,
-              lhs.showsFiveHourUsage == rhs.showsFiveHourUsage
+              lhs.showsFiveHourUsage == rhs.showsFiveHourUsage,
+              lhs.workspaceReverted == rhs.workspaceReverted
         else {
             return false
         }
@@ -193,9 +196,9 @@ struct AccountRow: View, @preconcurrency Equatable {
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
         case let .unavailable(message):
-            Text(text("usage_unavailable"))
+            Text(text(workspaceReverted ? "workspace_reselect" : "usage_unavailable"))
                 .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(workspaceReverted ? Color.orange : Color.secondary)
                 .help(message)
         case let .loaded(usage), let .stale(usage, _):
             if account.provider == .antigravity {

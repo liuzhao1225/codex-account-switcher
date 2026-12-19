@@ -115,7 +115,8 @@ public sealed record AccountRow(
     string? UsageError,
     string UsageStatus = "loaded",
     string? Title = null,
-    SubscriptionPresentation? SubscriptionView = null)
+    SubscriptionPresentation? SubscriptionView = null,
+    bool WorkspaceReverted = false)
 {
     public string DisplayTitle => !string.IsNullOrEmpty(Title)
         ? Title

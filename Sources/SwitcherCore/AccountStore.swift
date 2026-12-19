@@ -16,6 +16,8 @@ public protocol AccountStoring: Sendable {
     func activateTargetCredential(id: UUID) async throws
     func restoreActiveCredential(id: UUID) async throws
     func commitActiveAccountID(_ id: UUID) async throws
+    func profileLoginHasRevertedWorkspace(id: UUID) async -> Bool
+    func activeLoginConflictsWithSavedSignIn() async -> Bool
 }
 
 public protocol AntigravityAccountStoring: Sendable {
@@ -50,6 +52,22 @@ public actor AccountStore: AccountStoring, AntigravityAccountStoring {
     private var subscriptionCache: [SubscriptionCacheEntry]?
     private var registry: AccountRegistry?
     private var usageCache: UsageCache?
+    /// The refresh token each login copy (every saved login and Codex's live login) held when
+    /// last examined, keyed by its auth.json path.
+    private var seenRefreshTokens: [URL: SeenRefreshToken] = [:]
+    private var isSharingRefreshTokens = false
+    private var refreshTokenSharingWaiters: [CheckedContinuation<Void, Never>] = []
+
+    private struct SeenRefreshToken: Equatable {
+        let token: String
+        let renewedAt: Date?
+
+        init?(_ login: ParsedCredential?) {
+            guard let login, let token = login.refreshToken else { return nil }
+            self.token = token
+            renewedAt = login.lastRefresh
+        }
+    }
 
     public init(
         baseURL: URL? = nil,
@@ -259,6 +277,14 @@ public actor AccountStore: AccountStoring, AntigravityAccountStoring {
             }
         }
         if cache != original { try saveUsageCache(cache) }
+    }
+
+    public func removeCachedUsage(for profileIDs: Set<UUID>) throws {
+        guard !profileIDs.isEmpty else { return }
+        var cache = try loadUsageCache()
+        let count = cache.entries.count
+        cache.entries.removeAll(where: { profileIDs.contains($0.profileID) })
+        if cache.entries.count != count { try saveUsageCache(cache) }
     }
 
     private struct SubscriptionCacheEntry: Codable, Equatable {
@@ -558,11 +584,27 @@ public actor AccountStore: AccountStoring, AntigravityAccountStoring {
         profileAuthCache.removeValue(forKey: id)
     }
 
-    private func registerActiveIdentity(_ identity: AccountIdentity, credential bytes: Data) throws {
+    private func registerActiveIdentity(
+        _ identity: AccountIdentity,
+        credential bytes: Data,
+        parsed: ParsedCredential
+    ) throws {
         let current = try loadRegistry()
         if let profile = current.accounts.first(where: { identity.matches($0) }) {
             let destination = profileHome(id: profile.id).appending(path: "auth.json")
-            if try readChecked(destination) != bytes { try secureAtomicWrite(bytes, to: destination) }
+            guard mayReplaceSavedLogin(at: destination, with: parsed) else {
+                try detachActiveAccount(from: current)
+                return
+            }
+            let saved = try readChecked(destination)
+            if saved != bytes {
+                let outcome = Self.syncedLogins(live: bytes, liveLogin: parsed, saved: saved)
+                if let kept = outcome.saved, kept != saved { try secureAtomicWrite(kept, to: destination) }
+                if let live = outcome.live {
+                    try secureAtomicWrite(live, to: activeAuthURL)
+                    noteRefreshToken(of: live, at: activeAuthURL)
+                }
+            }
             if current.activeAccountID != profile.id { try commitActiveAccountID(profile.id) }
         } else {
             let candidate = AccountProfile(id: UUID(), displayName: identity.suggestedDisplayName,
@@ -571,13 +613,80 @@ public actor AccountStore: AccountStoring, AntigravityAccountStoring {
         }
     }
 
-    private func readActiveCredential() throws -> (bytes: Data, identity: AccountIdentity)? {
+    /// Codex is on a login that no saved account may own. Leave every saved login untouched.
+    private func detachActiveAccount(from current: AccountRegistry) throws {
+        guard current.activeAccountID != nil else { return }
+        var updated = current
+        updated.activeAccountID = nil
+        try saveRegistry(updated)
+    }
+
+    /// A workspace-switched login may refresh only a saved copy of the same switched login.
+    /// It must never replace a separate sign-in that carries the same workspace label.
+    private func mayReplaceSavedLogin(at destination: URL, with incoming: ParsedCredential) -> Bool {
+        guard incoming.isWorkspaceSwitchedCopy else { return true }
+        guard let bytes = try? readChecked(destination, maxBytes: ParsedCredential.maximumCredentialBytes),
+              let saved = try? ParsedCredential.decode(bytes) else { return false }
+        return saved.isWorkspaceSwitchedCopy && saved.tokenAccountID == incoming.tokenAccountID
+    }
+
+    /// What credential sync stores when Codex's live login differs from its saved copy.
+    /// Normally the live login replaces the saved one (`saved` is the live bytes, `live` nil).
+    ///
+    /// A usage read or a forced renewal can renew the saved copy after Codex last renewed its
+    /// own login. OpenAI rotates refresh tokens, so Codex's token no longer works then: copying
+    /// it over the saved login would strand both. Instead the saved login is kept and Codex's
+    /// login gets the current refresh token (`live`), which Codex rereads when a request is
+    /// refused. When only Codex has an access token for the right workspace (the saved copy
+    /// reverted), the saved login takes Codex's login with the current refresh token.
+    static func syncedLogins(live: Data, liveLogin: ParsedCredential, saved: Data) -> (saved: Data?, live: Data?) {
+        guard let savedLogin = try? ParsedCredential.decode(saved),
+              let savedToken = savedLogin.refreshToken, let liveToken = liveLogin.refreshToken,
+              liveLogin.isSameUser(as: savedLogin),
+              let liveRenewed = liveLogin.lastRefresh, let savedRenewed = savedLogin.lastRefresh,
+              liveRenewed < savedRenewed else { return (live, nil) }
+        let current = liveToken == savedToken ? nil : ParsedCredential.replacingRefreshToken(in: live, with: savedToken)
+        if savedLogin.hasRevertedWorkspace, !liveLogin.hasRevertedWorkspace {
+            return (current ?? live, current)
+        }
+        return (nil, current)
+    }
+
+    private func parsedLogin(at path: URL) -> ParsedCredential? {
+        guard let bytes = try? readChecked(path, maxBytes: ParsedCredential.maximumCredentialBytes) else { return nil }
+        return try? ParsedCredential.decode(bytes)
+    }
+
+    /// Saved accounts whose access token belongs to a different workspace than their label.
+    public func revertedWorkspaceProfileIDs(for profiles: [AccountProfile]) -> Set<UUID> {
+        var result = Set<UUID>()
+        for profile in profiles where parsedLogin(at: profileAuthURL(id: profile.id))?.hasRevertedWorkspace == true {
+            result.insert(profile.id)
+        }
+        return result
+    }
+
+    public func profileLoginHasRevertedWorkspace(id: UUID) -> Bool {
+        parsedLogin(at: profileAuthURL(id: id))?.hasRevertedWorkspace == true
+    }
+
+    /// True when Codex is on a workspace-switched login whose workspace already belongs to a
+    /// separate saved sign-in, so the login must stay unmanaged instead of overwriting it.
+    public func activeLoginConflictsWithSavedSignIn() -> Bool {
+        guard let parsed = parsedLogin(at: activeAuthURL), parsed.isWorkspaceSwitchedCopy,
+              let identity = parsed.localIdentity,
+              let profile = try? loadRegistry().accounts.first(where: { $0.provider == .codex && identity.matches($0) }) else { return false }
+        return !mayReplaceSavedLogin(at: profileAuthURL(id: profile.id), with: parsed)
+    }
+
+    private func readActiveCredential() throws -> (bytes: Data, identity: AccountIdentity, parsed: ParsedCredential)? {
         guard activeCredentialExists() else { return nil }
         let bytes = try readChecked(activeAuthURL, maxBytes: ParsedCredential.maximumCredentialBytes)
-        guard let identity = try ParsedCredential.decode(bytes).localIdentity else {
+        let parsed = try ParsedCredential.decode(bytes)
+        guard let identity = parsed.localIdentity else {
             throw CodexClientError.identityUnavailable
         }
-        return (bytes, identity)
+        return (bytes, identity, parsed)
     }
 
     private func clearActiveAccountIfMissing() throws -> AccountRegistry {
@@ -591,15 +700,19 @@ public actor AccountStore: AccountStoring, AntigravityAccountStoring {
 
     /// Stop the matching resident reader before replacing its credential. Recheck
     /// the live login after suspension so a newer Desktop login is never lost.
+    /// `shareRenewedRefreshTokens` afterwards hands a token Codex renewed to the sign-in's other copies.
     public func syncActiveCredential(beforeUpdatingProfile: @Sendable (URL) async throws -> Void) async throws -> AccountRegistry {
+        // Remember each copy's token before this sync replaces any, so the change is seen as a renewal.
+        noteUnseenRefreshTokens()
         while true {
             let current = try loadRegistry()
-            guard let (bytes, identity) = try readActiveCredential() else {
+            guard let (bytes, identity, parsed) = try readActiveCredential() else {
                 return try clearActiveAccountIfMissing()
             }
             if let profile = current.accounts.first(where: { identity.matches($0) }) {
                 let home = profileHome(id: profile.id)
-                if try readChecked(home.appending(path: "auth.json")) != bytes {
+                let destination = home.appending(path: "auth.json")
+                if try readChecked(destination) != bytes, mayReplaceSavedLogin(at: destination, with: parsed) {
                     try await beforeUpdatingProfile(home)
                     try Task.checkCancellation()
                     guard activeCredentialExists(),
@@ -608,7 +721,7 @@ public actor AccountStore: AccountStoring, AntigravityAccountStoring {
                     guard latest.accounts.first(where: { identity.matches($0) })?.id == profile.id else { continue }
                 }
             }
-            try registerActiveIdentity(identity, credential: bytes)
+            try registerActiveIdentity(identity, credential: bytes, parsed: parsed)
             return try loadRegistry()
         }
     }
@@ -794,13 +907,23 @@ public actor AccountStore: AccountStoring, AntigravityAccountStoring {
         }
         let destination = profileHome(id: activeID).appending(path: "auth.json")
         let bytes = try readChecked(source)
+        let parsed = try? ParsedCredential.decode(bytes)
+        if let parsed, !mayReplaceSavedLogin(at: destination, with: parsed) {
+            throw AccountStoreError.workspaceSwitchedLogin
+        }
+        noteUnseenRefreshTokens()
+        // The live login is about to be replaced, so only the saved copy needs the newest tokens.
+        var replacement = bytes
+        if let parsed, let saved = try? readChecked(destination), saved != bytes {
+            replacement = Self.syncedLogins(live: bytes, liveLogin: parsed, saved: saved).saved ?? saved
+        }
         #if !os(Windows)
         // Atomic replacement also repairs links and overly broad permissions.
         var info = stat()
         if lstat(destination.path, &info) == 0, info.st_mode == (S_IFREG | S_IRUSR | S_IWUSR),
-           info.st_nlink == 1, try readChecked(destination) == bytes { return }
+           info.st_nlink == 1, try readChecked(destination) == replacement { return }
         #endif
-        try secureAtomicWrite(bytes, to: destination)
+        try secureAtomicWrite(replacement, to: destination)
     }
 
     public func activateTargetCredential(id: UUID) throws {
@@ -827,7 +950,121 @@ public actor AccountStore: AccountStoring, AntigravityAccountStoring {
         try checkPath(activeHomeURL)
         try fileManager.createDirectory(at: activeHomeURL, withIntermediateDirectories: true)
         let destination = activeHomeURL.appending(path: "auth.json")
-        try copyCredential(from: source, to: destination)
+        let bytes = try readChecked(source)
+        try secureAtomicWrite(bytes, to: destination)
+        // Installing another login is a switch, not a renewal of the one it replaces.
+        noteRefreshToken(of: bytes, at: destination)
+    }
+
+    // MARK: - Sign-ins shared by several logins
+
+    /// Every login copy whose refresh token can be shared: each saved login, with its home so
+    /// its usage reader can be stopped, and Codex's live login, which has no reader of ours.
+    private func loginCopies() throws -> [(path: URL, home: URL?)] {
+        var copies: [(path: URL, home: URL?)] = try loadRegistry().accounts.filter { $0.provider == .codex }.map {
+            (profileAuthURL(id: $0.id), profileHome(id: $0.id))
+        }
+        copies.append((activeAuthURL, nil))
+        return copies
+    }
+
+    private func noteRefreshToken(of bytes: Data, at path: URL) {
+        seenRefreshTokens[path] = SeenRefreshToken(try? ParsedCredential.decode(bytes))
+    }
+
+    /// Record the token of every copy examined for the first time, without treating it as a renewal.
+    private func noteUnseenRefreshTokens() {
+        guard let copies = try? loginCopies() else { return }
+        for copy in copies where seenRefreshTokens[copy.path] == nil {
+            seenRefreshTokens[copy.path] = SeenRefreshToken(parsedLogin(at: copy.path))
+        }
+    }
+
+    /// Saved accounts grouped by the refresh token they hold. Reading the members of one group
+    /// one at a time, sharing renewals in between, keeps two copies from renewing one token at once.
+    public func refreshTokenGroups(for profiles: [AccountProfile]) -> [[UUID]] {
+        var groups: [[UUID]] = []
+        var groupIndex: [String: Int] = [:]
+        for profile in profiles {
+            if let token = parsedLogin(at: profileAuthURL(id: profile.id))?.refreshToken {
+                if let index = groupIndex[token] {
+                    groups[index].append(profile.id)
+                    continue
+                }
+                groupIndex[token] = groups.count
+            }
+            groups.append([profile.id])
+        }
+        return groups
+    }
+
+    /// Hand a renewed refresh token to the other copies of the same sign-in.
+    ///
+    /// Workspace copies of one sign-in (and Codex's live login of one of them) share one
+    /// refresh token, and OpenAI rotates it on every renewal: when Codex Desktop, a usage
+    /// read or a forced renewal renews one copy, the others are left with a token that no
+    /// longer works. A copy whose token changed since it was last examined, with a later
+    /// `last_refresh`, was renewed; every other copy that still holds exactly the old token
+    /// and names the same ChatGPT user then gets the new refresh token. Each copy keeps its
+    /// own workspace, access token, ID token and renewal time. A saved login's usage reader
+    /// is stopped first so a running Codex never renews it with the old token afterwards.
+    public func shareRenewedRefreshTokens(
+        beforeUpdatingProfile: @Sendable (URL) async throws -> Void
+    ) async throws {
+        await lockRefreshTokenSharing()
+        defer { unlockRefreshTokenSharing() }
+        let copies = try loginCopies()
+        var logins: [URL: ParsedCredential] = [:]
+        for copy in copies { logins[copy.path] = parsedLogin(at: copy.path) }
+        let seenBefore = seenRefreshTokens
+
+        var firstError: (any Error)?
+        var unfinished = Set<URL>()
+        for source in copies {
+            guard let renewed = logins[source.path], let newToken = renewed.refreshToken,
+                  let seen = seenBefore[source.path], seen.token != newToken,
+                  let before = seen.renewedAt, let after = renewed.lastRefresh, after > before else { continue }
+            for target in copies where target.path != source.path {
+                guard let login = logins[target.path], login.refreshToken == seen.token,
+                      login.isSameUser(as: renewed) else { continue }
+                do {
+                    if let home = target.home { try await beforeUpdatingProfile(home) }
+                    // Stopping the reader let other work run: decide on the login as it is now.
+                    let bytes = try readChecked(target.path, maxBytes: ParsedCredential.maximumCredentialBytes)
+                    guard let latest = try? ParsedCredential.decode(bytes), latest.refreshToken == seen.token,
+                          latest.isSameUser(as: renewed),
+                          let updated = ParsedCredential.replacingRefreshToken(in: bytes, with: newToken) else { continue }
+                    try secureAtomicWrite(updated, to: target.path)
+                    logins[target.path] = try? ParsedCredential.decode(updated)
+                } catch {
+                    if firstError == nil { firstError = error }
+                    unfinished.insert(source.path)
+                }
+            }
+        }
+        // A copy changed by other store work during this pass is examined again next time.
+        for copy in copies where !unfinished.contains(copy.path) && seenRefreshTokens[copy.path] == seenBefore[copy.path] {
+            seenRefreshTokens[copy.path] = SeenRefreshToken(logins[copy.path])
+        }
+        let paths = Set(copies.map(\.path))
+        seenRefreshTokens = seenRefreshTokens.filter { paths.contains($0.key) }
+        if let firstError { throw firstError }
+    }
+
+    private func lockRefreshTokenSharing() async {
+        guard isSharingRefreshTokens else {
+            isSharingRefreshTokens = true
+            return
+        }
+        await withCheckedContinuation { refreshTokenSharingWaiters.append($0) }
+    }
+
+    private func unlockRefreshTokenSharing() {
+        if refreshTokenSharingWaiters.isEmpty {
+            isSharingRefreshTokens = false
+        } else {
+            refreshTokenSharingWaiters.removeFirst().resume()
+        }
     }
 
     public func commitActiveAccountID(_ id: UUID) throws {
@@ -880,11 +1117,6 @@ public actor AccountStore: AccountStoring, AntigravityAccountStoring {
             try? fileManager.moveItem(at: legacyResetLogURL, to: resetExpiryLogURL)
         }
         directoriesPrepared = true
-    }
-
-    private func copyCredential(from source: URL, to destination: URL) throws {
-        let bytes = try readChecked(source)
-        try secureAtomicWrite(bytes, to: destination)
     }
 
     private func checkPath(_ path: URL) throws {

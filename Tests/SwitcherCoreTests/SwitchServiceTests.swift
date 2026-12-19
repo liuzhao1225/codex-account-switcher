@@ -110,6 +110,8 @@ private struct FakeDesktop: DesktopControlling {
 
 private actor FakeStore: AccountStoring {
     func clearActiveCredential() {}
+    func profileLoginHasRevertedWorkspace(id: UUID) -> Bool { false }
+    func activeLoginConflictsWithSavedSignIn() -> Bool { false }
     let recorder: CallRecorder
     let failure: SwitchStage?
     let restoreFails: Bool

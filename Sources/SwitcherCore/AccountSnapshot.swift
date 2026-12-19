@@ -10,6 +10,8 @@ public struct AccountSnapshot: Encodable, Sendable {
         public let usageError: String?
         public let usageStatus: String
         public let subscriptionView: SubscriptionPresentation
+        /// The saved login fell back to another workspace; choose the workspace again in Codex.
+        public let workspaceReverted: Bool
     }
     public let accounts: [Row]
     public let activeAccountID: UUID?
@@ -40,7 +42,8 @@ extension AccountController {
                     usage: usageState?.displayedUsage,
                     usageError: usageState?.presentationError,
                     usageStatus: usageState?.presentationStatus ?? "idle",
-                    subscriptionView: SubscriptionPresentation(state: subState, historical: historical)
+                    subscriptionView: SubscriptionPresentation(state: subState, historical: historical),
+                    workspaceReverted: revertedWorkspaceAccountIDs.contains(account.id)
                 )
             },
             activeAccountID: activeAccountID,
