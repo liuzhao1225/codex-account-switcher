@@ -154,6 +154,15 @@ struct AccountRow: View, @preconcurrency Equatable {
 
                 usageContent(formatters: fmt)
                 if account.provider == .codex {
+                    if let balance = usageState.displayedUsage?.codexCreditBalance {
+                        let label = "\(text("codex_credits")): \(balance)"
+                        Text(verbatim: label)
+                            .font(.system(size: 10.5).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .help(label)
+                    }
+
                     let presentation = SubscriptionPresentation(state: subscriptionState, historical: subscription)
                     let subscriptionDetail = presentation.detailText(
                         at: now,

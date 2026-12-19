@@ -1488,10 +1488,12 @@ public struct CodexClient: AccountClient {
         case .none, .null: credits = nil
         default: throw CodexClientError.malformedResponse
         }
+        let quotaBucket = result["rateLimitsByLimitId"]?["codex"] ?? result["rateLimits"]
         return try WeeklyUsageNormalizer.normalize(
-            parseWindows(result),
+            [quotaBucket?["primary"], quotaBucket?["secondary"]].compactMap(parseWindow),
             resetCreditsRemaining: availableCount.flatMap { $0 >= 0 ? $0 : nil },
-            resetCredits: credits
+            resetCredits: credits,
+            codexCreditBalance: Self.parseCreditBalance(quotaBucket?["credits"])
         )
     }
 
@@ -1671,11 +1673,13 @@ public struct CodexClient: AccountClient {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private func parseWindows(_ value: JSONValue) -> [RateLimitWindow] {
-        guard let bucket = value["rateLimitsByLimitId"]?["codex"] ?? value["rateLimits"] else {
-            return []
-        }
-        return [bucket["primary"], bucket["secondary"]].compactMap(parseWindow)
+    static func parseCreditBalance(_ credits: JSONValue?) -> String? {
+        guard credits?["hasCredits"]?.boolValue == true,
+              credits?["unlimited"]?.boolValue == false,
+              let balance = credits?["balance"]?.stringValue?.trimmedFast(),
+              balance.wholeMatch(of: /-?[0-9]+(?:\.[0-9]+)?/) != nil
+        else { return nil }
+        return balance
     }
 
     private func parseWindow(_ value: JSONValue?) -> RateLimitWindow? {

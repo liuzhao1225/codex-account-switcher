@@ -203,7 +203,8 @@ struct AccountStoreTests {
 
         let firstEntry = UsageCacheEntry(
             profileID: firstID,
-            usage: WeeklyUsage(remainingPercent: 80, resetsAt: Date(timeIntervalSince1970: 1_750_000_000), resetCreditsRemaining: 2),
+            usage: WeeklyUsage(remainingPercent: 80, resetsAt: Date(timeIntervalSince1970: 1_750_000_000),
+                               resetCreditsRemaining: 2, codexCreditBalance: "45910.76"),
             fetchedAt: Date(timeIntervalSince1970: 1_749_000_000)
         )
         let secondEntry = UsageCacheEntry(
@@ -233,6 +234,7 @@ struct AccountStoreTests {
         #expect(legacyDecoded.entries[0].usage.remainingPercent == 73)
         #expect(legacyDecoded.entries[0].usage.fiveHourRemainingPercent == nil)
         #expect(legacyDecoded.entries[0].usage.resetCreditsRemaining == nil)
+        #expect(legacyDecoded.entries[0].usage.codexCreditBalance == nil)
     }
 
     @Test func persistsSettingsAndLoadsLegacyDefaults() async throws {

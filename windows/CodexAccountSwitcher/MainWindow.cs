@@ -331,6 +331,11 @@ public sealed class MainWindow : Window
                 details.Children.Add(signIn);
             } else { var missing = Text(row.UsageStatus == "idle" ? T("usage") + " —" : T("usage_unavailable"), 10.5, muted: true); missing.ToolTip = row.UsageError; details.Children.Add(missing); }
             if (!isAg) {
+                if (row.Usage?.CodexCreditBalance is { } balance) {
+                    var creditBalance = Text(T("codex_credits") + ": " + balance, 10.5, muted: true);
+                    creditBalance.ToolTip = creditBalance.Text;
+                    details.Children.Add(creditBalance);
+                }
                 UIElement accountInfo = BuildSubscriptionLine(row);
                 if (row.Usage is { } infoUsage) {
                     var resetCredits = Text(T("reset_credits") + ": " + (infoUsage.ResetCreditsRemaining?.ToString(CultureInfo.CurrentCulture) ?? T("unknown")), 10.5, muted: true);
