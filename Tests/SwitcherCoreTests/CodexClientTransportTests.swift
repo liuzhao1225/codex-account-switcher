@@ -324,6 +324,7 @@ struct CodexClientTransportTests {
         #expect(truncation["limit"] as? Int == 1)
         #expect(usage.remainingPercent == 42)
         #expect(usage.fiveHourRemainingPercent == 67)
+        #expect(usage.codexCreditBalance == nil)
         #expect(usage.resetCreditsRemaining == 2)
         try await client.stopUsageSessions()
     }
@@ -639,6 +640,25 @@ struct CodexClientTransportTests {
         #expect(ts.timeIntervalSince1970 > 1_700_000_000)
     }
 
+    @Test(arguments: [
+        (true, false, "0.00", "0.00"),
+        (true, false, " -0.125 ", "-0.125"),
+        (false, false, "100", nil),
+        (true, true, "100", nil),
+        (true, false, nil, nil),
+        (true, false, "NaN", nil),
+    ] as [(Bool, Bool, String?, String?)])
+    func parsesFiniteCodexCreditBalancesWithoutRounding(
+        hasCredits: Bool, unlimited: Bool, balance: String?, expected: String?
+    ) {
+        let credits: JSONValue = .object([
+            "hasCredits": .bool(hasCredits),
+            "unlimited": .bool(unlimited),
+            "balance": balance.map(JSONValue.string) ?? .null,
+        ])
+        #expect(CodexClient.parseCreditBalance(credits) == expected)
+    }
+
     @Test func parsesCodex0177WeeklyOnlyQuotaWorkspaceRoutingAndRejectsAccountMismatches() async throws {
         let client = makeClient()
 
@@ -651,6 +671,7 @@ struct CodexClientTransportTests {
         #expect(weeklyUsage.resetsAt == Date(timeIntervalSince1970: 2_000_000_300))
         #expect(weeklyUsage.fiveHourRemainingPercent == nil)
         #expect(weeklyUsage.fiveHourResetsAt == nil)
+        #expect(weeklyUsage.codexCreditBalance == "45910.76")
         #expect(weeklyUsage.resetCreditsRemaining == 2)
         #expect(weeklyUsage.resetCredits?.count == 1)
         #expect(weeklyUsage.resetCredits?.first?.id == "c-0177")

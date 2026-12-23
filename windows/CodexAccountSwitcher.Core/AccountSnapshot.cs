@@ -16,7 +16,7 @@ public sealed record UsageGroup(string Name, int RemainingPercent, DateTimeOffse
     int? FiveHourRemainingPercent = null, DateTimeOffset? FiveHourResetsAt = null);
 public sealed record Usage(int RemainingPercent, DateTimeOffset? ResetsAt = null,
     int? FiveHourRemainingPercent = null, DateTimeOffset? FiveHourResetsAt = null, int? ResetCreditsRemaining = null,
-    string? PrimaryGroupName = null, UsageGroup[]? SecondaryGroups = null);
+    string? PrimaryGroupName = null, UsageGroup[]? SecondaryGroups = null, string? CodexCreditBalance = null);
 public sealed record SubscriptionPresentation(
     string Primary,
     DateTimeOffset? ActiveUntil = null,
