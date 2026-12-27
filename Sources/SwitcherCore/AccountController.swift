@@ -657,6 +657,26 @@ open class AccountController {
         }
     }
 
+    #if os(macOS)
+    public func syncChats(using desktop: any DesktopControlling, restore: Bool) async throws -> Int {
+        guard !isMutating, !isAddingAccount else { throw CancellationError() }
+        isMutating = true
+        defer { isMutating = false }
+        try await cancelUsageRefresh()
+        try await syncActiveCodexIdentity()
+        try await desktop.closeDesktop()
+        let count: Int
+        do {
+            count = try await store.syncLocalChats(restore: restore)
+        } catch {
+            try await desktop.reopenDesktop()
+            throw error
+        }
+        try await desktop.reopenDesktop()
+        return count
+    }
+    #endif
+
     public func switchAccount(to id: UUID) async {
         guard !isMutating, !isAddingAccount else { return }
         isMutating = true

@@ -16,6 +16,7 @@ public protocol SwitchServicing: Sendable {
 }
 
 public struct SwitchService: SwitchServicing {
+    public var afterCodexActivation: (@Sendable () async -> Void)?
     public let desktop: any DesktopControlling
     public let store: any AccountStoring
     public let codex: any CodexIdentityReading
@@ -120,6 +121,7 @@ public struct SwitchService: SwitchServicing {
             )
         }
 
+        await afterCodexActivation?()
         do {
             try await desktop.reopenDesktop()
         } catch {

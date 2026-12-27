@@ -35,6 +35,21 @@ struct SettingsView: View {
                 .modifier(SettingsDetail())
             }
             rowDivider
+            settingRow("auto_sync") {
+                settingSwitch("auto_sync", isOn: Binding(
+                    get: { model.autoSyncChats },
+                    set: { enabled in
+                        if enabled { model.confirmChatSync(automatic: true) }
+                        else { model.autoSyncChats = false }
+                    }
+                ))
+            }
+            .disabled(model.isMutating || model.isAddingAccount || updater.isInstalling)
+            Button(model.text("restore_chats")) { model.confirmChatSync(restore: true) }
+                .buttonStyle(.link)
+                .disabled(model.isMutating || model.isAddingAccount || updater.isInstalling)
+                .modifier(SettingsDetail())
+            rowDivider
             settingRow("show_menu_bar_percentage") {
                 settingSwitch("show_menu_bar_percentage", isOn: Binding(
                     get: { model.settings.showsMenuBarPercentage },

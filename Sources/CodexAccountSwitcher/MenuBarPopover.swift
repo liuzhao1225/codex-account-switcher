@@ -123,12 +123,18 @@ struct MenuBarPopover: View {
             Divider()
             HStack(spacing: 2) {
                 FooterAction(
-                    title: model.text("manage"),
+                    title: model.text("manage_short"),
                     systemImage: "person.2"
                 ) {
                     page = .manageAccounts
                 }
                 .disabled(model.isMutating || updater.isInstalling)
+
+                FooterAction(title: model.text("sync_chats"), systemImage: "arrow.triangle.2.circlepath") {
+                    model.confirmChatSync()
+                }
+                .help(model.text("sync_detail"))
+                .disabled(model.isMutating || model.isAddingAccount || updater.isInstalling)
 
                 FooterAction(
                     title: model.text("settings"),

@@ -49,13 +49,55 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     static func live() -> AppModel {
         let store = AccountStore()
         let codex = CodexClient()
+        var service = SwitchService(desktop: DesktopController(), store: store, codex: CredentialIdentity())
+        service.afterCodexActivation = {
+            guard UserDefaults.standard.bool(forKey: "autoSyncChats") else { return }
+            do { _ = try await store.syncLocalChats() }
+            catch {
+                let message = error.localizedDescription
+                await MainActor.run {
+                    let alert = NSAlert()
+                    alert.messageText = "Account switched. Chat sync failed."
+                    alert.informativeText = message
+                    alert.runModal()
+                }
+            }
+        }
         return AppModel(
             store: store,
             codex: codex,
-            switchService: SwitchService(desktop: DesktopController(), store: store, codex: CredentialIdentity()),
+            switchService: service,
             subscriptionClient: LiveSubscriptionClient(),
             antigravity: AntigravityClient()
         )
+    }
+
+    @Published var autoSyncChats = UserDefaults.standard.bool(forKey: "autoSyncChats") {
+        didSet { UserDefaults.standard.set(autoSyncChats, forKey: "autoSyncChats") }
+    }
+
+    func confirmChatSync(automatic: Bool = false, restore: Bool = false) {
+        let alert = NSAlert()
+        alert.messageText = text(restore ? "restore_chats" : automatic ? "auto_sync" : "sync_chats")
+        alert.informativeText = text(restore ? "restore_detail" : "sync_detail")
+        alert.addButton(withTitle: text("cancel"))
+        alert.addButton(withTitle: alert.messageText)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        if automatic {
+            autoSyncChats = true
+            return
+        }
+        Task {
+            let result = NSAlert()
+            do {
+                let count = try await syncChats(using: DesktopController(), restore: restore)
+                if restore { autoSyncChats = false }
+                result.messageText = text("chat_count") + " " + String(count)
+            } catch {
+                result.messageText = error.localizedDescription
+            }
+            result.runModal()
+        }
     }
 
     func chooseLowUsageThreshold(_ threshold: Int?) async {
