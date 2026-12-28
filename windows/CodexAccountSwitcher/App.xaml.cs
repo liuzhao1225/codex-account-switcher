@@ -241,6 +241,7 @@ public partial class App : Application
         Dispatcher.BeginInvoke(new Action(() => {
             if (!exiting) {
                 cachedTaskbarVariant = null;
+                ApplyTheme();
                 RefreshTrayIcon();
             }
         }));
@@ -254,16 +255,40 @@ public partial class App : Application
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
         return key?.GetValue("AppsUseLightTheme") is int value && value == 0;
     }
-    private void ApplyTheme() {
-        var dark = IsDark();
-        foreach (var pair in new[] { ("ListSurface", dark ? "#2D2D2D" : "#FFFFFF"), ("Surface", dark ? "#282828" : "#F5F5F5"), ("Ink", dark ? "#F5F5F5" : "#1A1A1A"),
-            ("Muted", dark ? "#BEBEBE" : "#666666"), ("Line", dark ? "#444444" : "#DDDDDD"),
-            ("Accent", dark ? "#60CDFF" : "#0067C0"), ("Selected", dark ? "#293F50" : "#E2EEFA"), ("Hover", dark ? "#15FFFFFF" : "#0C000000"),
-            ("Warning", dark ? "#FFB74D" : "#B25900") })
-        {
-            var color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(pair.Item2);
-            if (Resources[pair.Item1] is SolidColorBrush brush && !brush.IsFrozen) brush.Color = color;
-            else Resources[pair.Item1] = new SolidColorBrush(color);
+    private void ApplyTheme() => ApplyPalette(IsDark());
+
+    private bool? darkPalette;
+
+    internal void ApplyPalette(bool dark)
+    {
+        if (darkPalette == dark) return;
+        darkPalette = dark;
+        foreach (var (key, lightColor, darkColor) in new[] {
+            ("Surface",     "#F4F6FB", "#10131B"),
+            ("ListSurface", "#FFFFFF", "#1C202C"),
+            ("Ink",         "#192139", "#F1F4FF"),
+            ("Muted",       "#5B6881", "#ADB8D0"),
+            ("Line",        "#DEE4EF", "#333B50"),
+            ("Track",       "#E5EAF4", "#353E53"),
+            ("SwitchOff",   "#8490A4", "#66748E"),
+            ("Accent",      "#4057D6", "#A1B4FF"),
+            ("SolidAccent", "#465CE0", "#5469E4"),
+            ("AccentLine",  "#98ADF9", "#596EC2"),
+            ("Selected",    "#ECF1FF", "#222C4A"),
+            ("ActiveInk",   "#087257", "#6FE3BF"),
+            ("ActiveFill",  "#D9F6EC", "#163F37"),
+            ("Bar",         "#546DEE", "#829BFF"),
+            ("Teal",        "#119D93", "#46CBB7"),
+            ("Orange",      "#E89429", "#FAB65B"),
+            ("Danger",      "#C03148", "#FF98A5"),
+            ("SolidDanger", "#C92E47", "#CC3049"),
+            ("Warning",     "#A55A0A", "#FFC278"),
+            ("WarningFill", "#FFF4E1", "#392C21"),
+            ("Hover",       "#1011327A", "#13FFFFFF"),
+            ("Pressed",     "#2211327A", "#21FFFFFF"),
+        }) {
+            var color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(dark ? darkColor : lightColor);
+            Resources[key] = new SolidColorBrush(color);
         }
     }
     private async Task QuitAsync() {
