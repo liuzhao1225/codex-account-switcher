@@ -27,7 +27,7 @@ internal static class Program
         var output = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine("windows", "artifacts", "ui"));
         try {
             Directory.CreateDirectory(output);
-            var app = new App(false); app.InitializeComponent();
+            var app = new App(false); app.InitializeComponent(); app.ApplyPalette(false);
             var client = new FixtureClient();
             var simulatedNow = new DateTimeOffset(2026, 9, 15, 9, 30, 0, TimeSpan.FromHours(8));
             var window = new MainWindow(client, clock: () => simulatedNow);
@@ -61,8 +61,8 @@ internal static class Program
                 }
             }
             Render(window, Path.Combine(output, "accounts-zh.png"));
-            Assert(Math.Abs(window.ActualWidth - 420) < 2 && window.ActualHeight < 360,
-                $"Home must be a compact 420 DIP window (actual {window.ActualWidth} × {window.ActualHeight}).");
+            Assert(Math.Abs(window.ActualWidth - Math.Min(572, SystemParameters.WorkArea.Width - 24)) < 2 && window.ActualHeight < 525,
+                $"The two-account overview should fit in a compact 572 DIP window (actual {window.ActualWidth} × {window.ActualHeight}).");
             Assert(window.ShowInTaskbar && !window.Topmost && window.WindowStyle == WindowStyle.SingleBorderWindow,
                 "Windows must use a normal titled window visible in the taskbar.");
             var other = new Window { Width = 100, Height = 100, ShowInTaskbar = false };
@@ -75,7 +75,8 @@ internal static class Program
             Assert(All<TextBlock>(window).Where(text => text.Text.Contains("@example.test")).All(text =>
                 text.TextWrapping == TextWrapping.NoWrap && text.TextTrimming == TextTrimming.CharacterEllipsis && Equals(text.ToolTip, text.Text)),
                 "Account emails must stay on one line and expose the full address in a tooltip.");
-            Assert(!All<TextBlock>(window).Any(text => text.Text == "当前"), "Home uses selection color, not active labels.");
+            Assert(All<TextBlock>(window).Count(text => text.Text == "当前") == 1,
+                "Home should identify the active account with text as well as color.");
             Assert(All<TextBlock>(window).Any(text => text.Text == "重置次数: 2"), "Home shows the reported reset count beneath usage.");
             Assert(All<TextBlock>(window).Any(text => text.Text == "重置次数: 未知"), "Missing reset count must not be shown as zero.");
             var creditBalances = All<TextBlock>(window).Where(text => text.Text.StartsWith("Codex 点数:", StringComparison.Ordinal)).ToArray();
@@ -126,7 +127,11 @@ internal static class Program
             noteAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
             Assert(window.CurrentPage == "note", "Clicking edit note must open the note editor page.");
+            Render(window, Path.Combine(output, "note-zh.png"));
             All<TextBox>(window).Single().Text = "草稿";
+            app.ApplyPalette(true);
+            window.UpdateLayout();
+            app.ApplyPalette(false);
             window.RefreshIfVisible();
             Assert(window.CurrentPage == "note" && All<TextBox>(window).Single().Text == "草稿",
                 "Background refreshes must not wipe unsaved note input.");
@@ -166,6 +171,78 @@ internal static class Program
             Assert(All<TextBlock>(window).Count(text => text.Text == "5 小时") == 2, "Five-hour view must be per account.");
             Assert(All<TextBlock>(window).Any(text => text.Text == "工作") && All<TextBlock>(window).Any(text => text.Text == "personal@example.test"),
                 "Home must render the saved note and identifiable email.");
+
+            // First launch, color modes and overflow. Use a separate client so add/register
+            // actions cannot reach the account host or mix with the settings assertions.
+            var preview = new FixtureClient();
+            var sample = preview.State;
+            preview.State = sample with { Accounts = [], ActiveAccountID = null };
+            var mock = new MainWindow(preview, clock: () => simulatedNow);
+            Render(mock, Path.Combine(output, "empty-zh.png"));
+            Button FindButton(string label) => All<Button>(mock).Single(button =>
+                System.Windows.Automation.AutomationProperties.GetName(button) == label);
+            FindButton(sample.Text("manage")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            mock.UpdateLayout();
+            Assert(mock.CurrentPage == "manage" && preview.Commands.Count == 0,
+                "First launch must open management without starting an account operation.");
+            FindButton(sample.Text("register_current_account")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            FindButton(sample.Text("add_account")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(preview.Commands.SequenceEqual(new[] { "register:", "add:codex" }) && mock.CurrentPage == "manage",
+                "First-launch actions must route to the correct host commands.");
+            preview.State = sample;
+            mock.Navigate("manage"); mock.UpdateLayout();
+            FindButton(sample.Text("remove")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Render(mock, Path.Combine(output, "remove-zh.png"));
+            Assert(mock.CurrentPage == "remove" && preview.Commands.Count == 2, "Remove must ask for confirmation.");
+            var three = new[] {
+                sample.Accounts[0] with {
+                    Profile = sample.Accounts[0].Profile with { Note = "个人", Email = "lin@example.com" }, Initials = "L",
+                    Usage = new(83, simulatedNow.AddDays(2), 91, simulatedNow.AddHours(3), 2),
+                    SubscriptionView = new("activeUntil", ActiveUntil: simulatedNow.AddDays(24))
+                },
+                sample.Accounts[1] with {
+                    Profile = sample.Accounts[1].Profile with { Email = "studio@example.com" },
+                    Usage = new(18, simulatedNow.AddDays(3), 62, simulatedNow.AddHours(1), 1),
+                    SubscriptionView = new("free")
+                },
+                new AccountRow(new Profile(Guid.Parse("44444444-4444-4444-4444-444444444444"), "Design", "design@example.com", Provider: "antigravity"), "D",
+                    new(68, simulatedNow.AddDays(1), 88, simulatedNow.AddHours(2), PrimaryGroupName: "Gemini",
+                        SecondaryGroups: [new("Claude", 45, simulatedNow.AddDays(1), 74, simulatedNow.AddHours(3))]), null)
+            };
+            preview.State = sample with { Accounts = three, ActiveAntigravityAccountID = three[2].Profile.Id };
+            mock.Navigate("accounts");
+            Render(mock, Path.Combine(output, "overview.png"));
+            FindButton("刷新额度").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(preview.Commands.Last() == "refresh:", "Toolbar must refresh usage.");
+            app.ApplyPalette(true);
+            var darkImage = Render(mock, Path.Combine(output, "overview-dark.png"));
+            var titleBlock = All<TextBlock>(mock).Single(t => t.Text == "账号概览");
+            var topLeft = titleBlock.TranslatePoint(new Point(), mock);
+            // Inspect rendered pixels as well as the brush value. A stale Freezable can
+            // otherwise leave light-theme glyphs on a dark background after a theme change.
+            var bounds = new Int32Rect((int)(topLeft.X * 2), (int)(topLeft.Y * 2),
+                (int)Math.Min(150, titleBlock.ActualWidth * 2), (int)(titleBlock.ActualHeight * 2));
+            var titlePixels = new byte[bounds.Width * bounds.Height * 4];
+            darkImage.CopyPixels(bounds, titlePixels, bounds.Width * 4, 0);
+            Assert(Enumerable.Range(0, titlePixels.Length / 4).Count(i => titlePixels[4 * i + 2] > 200) > 40,
+                "The dark overview must actually render its title in light text.");
+            Assert(((SolidColorBrush)mock.Background).Color == ((SolidColorBrush)app.Resources["Surface"]).Color &&
+                All<TextBlock>(mock).Single(t => t.Text == "个人").Foreground is SolidColorBrush ink &&
+                ink.Color == ((SolidColorBrush)app.Resources["Ink"]).Color && ink.Color.R > 200,
+                "Switching themes must recolor the existing window and account labels.");
+            mock.Navigate("settings");
+            Render(mock, Path.Combine(output, "settings-dark.png"));
+            app.ApplyPalette(false);
+            VerifyProviderWarnings(mock, preview, app, output);
+            preview.State = preview.State with { Accounts = Enumerable.Range(1, 20).Select(i =>
+                three[0] with { Profile = new Profile(Guid.NewGuid(), "Long", new string('a',60) + i + "@example.com") }).ToArray() };
+            mock.Navigate("accounts");
+            Render(mock, Path.Combine(output, "long-list.png"));
+            var scroller = All<ScrollViewer>(mock).First();
+            Assert(scroller.ScrollableHeight > 0 && scroller.ScrollableWidth == 0, "Long lists should only scroll vertically.");
+            scroller.ScrollToEnd(); mock.UpdateLayout();
+            Assert(FindButton("管理账号").TranslatePoint(new Point(), mock).Y >= 0, "Toolbar must stay in view while scrolling.");
+            mock.CloseForExit();
 
             // Mixed weekly-only + dual-window layout and visible stale usage warning parity.
             const string staleMessage = "Quota refresh failed: temporary timeout";
@@ -310,6 +387,64 @@ internal static class Program
             Console.WriteLine(output);
             return 0;
         } catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+    }
+
+    private static void VerifyProviderWarnings(MainWindow window, FixtureClient client, App app, string output)
+    {
+        var original = client.State;
+        var commandCount = client.Commands.Count;
+        var states = new[] {
+            (Codex: true,  Ag: false, File: "antigravity"),
+            (Codex: false, Ag: true,  File: "codex"),
+            (Codex: false, Ag: false, File: "both"),
+            (Codex: true,  Ag: true,  File: "none")
+        };
+        foreach (var page in new[] { "accounts", "manage" }) {
+            window.Navigate(page);
+            foreach (var state in states) {
+                client.State = original with {
+                    ActiveIdentityConfirmed = state.Codex,
+                    AntigravityActiveIdentityConfirmed = state.Ag,
+                    ActiveAccountID = state.Codex ? original.ActiveAccountID : null,
+                    ActiveAntigravityAccountID = state.Ag ? original.ActiveAntigravityAccountID : null
+                };
+                window.RefreshIfVisible();
+                window.UpdateLayout();
+                var texts = All<TextBlock>(window).ToArray();
+                Assert(!texts.Any(t => t.Text == "无法确认当前账号"), "A provider warning must never appear globally.");
+                void VerifyGroup(string provider, string firstEmail, bool confirmed) {
+                    var warnings = texts.Where(t => t.Text == $"无法确认当前 {provider} 账号").ToArray();
+                    Assert(warnings.Length == (confirmed ? 0 : 1), $"Unexpected {provider} warning count on {page}.");
+                    if (confirmed) return;
+                    double Y(TextBlock block) => block.TranslatePoint(new Point(), window).Y;
+                    var header = texts.Single(t => t.Text == provider);
+                    var firstRow = texts.Single(t => t.Text == firstEmail);
+                    Assert(Y(header) < Y(warnings[0]) && Y(warnings[0]) < Y(firstRow),
+                        $"{provider} warning must be between its own heading and the first row on {page}.");
+                }
+                VerifyGroup("Codex", "lin@example.com", state.Codex);
+                VerifyGroup("Antigravity", "design@example.com", state.Ag);
+                Assert(texts.Count(t => t.Text == "当前") == (state.Codex ? 1 : 0) + (state.Ag ? 1 : 0),
+                    "The other provider must retain its active badge.");
+                if (page == "accounts" && state.File != "none") {
+                    app.ApplyPalette(state.File == "both");
+                    Render(window, Path.Combine(output, $"warning-{state.File}.png"));
+                    app.ApplyPalette(false);
+                }
+            }
+        }
+        client.State = original with {
+            Accounts = original.Accounts.Where(row => !row.Profile.IsAntigravity).ToArray(),
+            ActiveAntigravityAccountID = null, AntigravityActiveIdentityConfirmed = false,
+            Error = "General error"
+        };
+        window.Navigate("accounts");
+        window.UpdateLayout();
+        Assert(!All<TextBlock>(window).Any(t => t.Text.Contains("无法确认")) &&
+            All<TextBlock>(window).Any(t => t.Text == "General error"),
+            "A missing group must not warn on another provider or hide general errors.");
+        Assert(client.Commands.Count == commandCount, "Rendering a warning must not run any account operation.");
+        client.State = original;
     }
 
     private static async Task VerifyNativeSettingsUpdateFlowsAsync()
@@ -523,7 +658,7 @@ internal static class Program
             foreach (var descendant in All<T>(child)) yield return descendant;
         }
     }
-    private static void Render(Window window, string path) {
+    private static BitmapSource Render(Window window, string path) {
         window.Show(); window.UpdateLayout();
         var frame = new DispatcherFrame(); window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => frame.Continue = false)); Dispatcher.PushFrame(frame);
         window.UpdateLayout();
@@ -531,6 +666,7 @@ internal static class Program
         var visual = new DrawingVisual(); using (var drawing = visual.RenderOpen()) drawing.DrawRectangle(new VisualBrush(window), null, new Rect(0, 0, window.ActualWidth, window.ActualHeight));
         bitmap.Render(visual); var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(path); encoder.Save(stream);
+        return bitmap;
     }
     private sealed class FixtureClient : IAccountClient {
         public event Action? Changed { add {} remove {} }
@@ -555,6 +691,8 @@ internal static class Program
                 new(new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Studio", "studio@example.test"), "S", new(56, time.AddHours(1), 68, time.AddHours(-1)), null,
                     SubscriptionView: studioSub)
             ], id, new("simplifiedChinese"), false, false, true, null, new() {
+                ["no_accounts"] = "暂无已保存账号", ["remove_title"] = "移除 %@？", ["active_unconfirmed"] = "无法确认当前账号",
+                ["sign_in_pending_hint"] = "请在浏览器中完成登录，或在这里取消。",
                 ["usage"] = "用量", ["resets"] = "重置于", ["reset_credits"] = "重置次数", ["unknown"] = "未知", ["left"] = "% 剩余", ["manage"] = "管理账号", ["settings"] = "设置", ["quit"] = "退出应用",
                 ["codex_credits"] = "Codex 点数",
                 ["subscription_live_pending"] = "订阅日期：待同步", ["subscription_live_until"] = "有效至 %@",
