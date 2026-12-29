@@ -6,6 +6,30 @@ import SwitcherCore
 
 @MainActor
 struct MenuBarPopoverTests {
+    @Test(arguments: [false, true], [false, true])
+    func warningsNameOnlyUnconfirmedProviders(codexMissing: Bool, antigravityMissing: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "popover-identities-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "home"))
+        for provider in AccountProvider.allCases {
+            guard provider == .codex ? codexMissing : antigravityMissing else { continue }
+            let profile = AccountProfile(id: UUID(), provider: provider, displayName: "User",
+                                         email: "me@example.test", accountID: "me@example.test", createdAt: Date())
+            let home = try await store.createProfileDirectory(id: profile.id)
+            let file = provider == .codex ? "auth.json" : AntigravityCredential.tokenFileName
+            try Data("fixture".utf8).write(to: home.appending(path: file))
+            try await store.addProfile(profile)
+        }
+        let model = AppModel(store: store, codex: LayoutClient(), switchService: LayoutSwitch())
+        await model.start()
+        await model.setLanguage(.simplifiedChinese)
+        let view = MenuBarPopover(model: model, updater: AppUpdater())
+        var expected: [String] = []
+        if codexMissing { expected.append("无法确认当前 Codex 账号") }
+        if antigravityMissing { expected.append("无法确认当前 Antigravity 账号") }
+        #expect(view.identityWarnings == expected)
+    }
+
     @Test(arguments: [false, true])
     func accountHeightIsIndependentOfPreviousPageAndCappedAtThreeRows(
         expandedUsage: Bool

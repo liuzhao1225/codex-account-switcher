@@ -37,7 +37,7 @@
 
 Codex Account Switcher is a free, open-source native app for managing multiple authorized Codex and Antigravity CLI accounts on macOS and Windows. Add personal, work, or client accounts through browser sign-in once, then switch accounts from grouped sections in the macOS menu bar or Windows system tray.
 
-When switching Codex, the app closes Codex Desktop (if installed and running), updates `~/.codex/auth.json` atomically, verifies the target identity, and reopens Codex Desktop (CLI-only setups switch directly). When switching Antigravity, it updates the Antigravity CLI OS keyring credential (`gemini`/`antigravity` in macOS Keychain or `gemini:antigravity` in Windows Credential Manager, keeping `~/.gemini/antigravity-cli/antigravity-oauth-token` synchronized when present) without touching Codex Desktop. Saved account profiles stay local on your computer.
+When switching Codex, the app closes Codex Desktop (if installed and running), updates `~/.codex/auth.json` atomically, verifies the target identity, and reopens Codex Desktop (CLI-only setups switch directly). When switching Antigravity, it updates the Antigravity CLI OS keyring credential (`gemini` / `antigravity-unified` or `antigravity` in macOS Keychain, `gemini:antigravity` in Windows Credential Manager) and keeps the corresponding CLI token file in sync when present without touching Codex Desktop. Saved account profiles stay local on your computer.
 
 ## Download
 

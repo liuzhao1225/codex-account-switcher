@@ -2,7 +2,9 @@
 
 ## 1. Core Operation
 
-Codex Account Switcher manages multiple local authentication snapshots for Codex and Antigravity CLI on macOS and Windows. For Codex, it replaces the active credential in `CODEX_HOME` (`~/.codex/auth.json` on macOS, `%USERPROFILE%\.codex\auth.json` on Windows) atomically and safely. For Antigravity CLI, it switches the global OS keyring entry (`service="gemini", account="antigravity"` on macOS Keychain, `gemini:antigravity` in Windows Credential Manager) and keeps `~/.gemini/antigravity-cli/antigravity-oauth-token` synchronized when present.
+Codex Account Switcher manages multiple local authentication snapshots for Codex and Antigravity CLI on macOS and Windows. For Codex, it replaces the active credential in `CODEX_HOME` (`~/.codex/auth.json` on macOS, `%USERPROFILE%\.codex\auth.json` on Windows) atomically and safely. For Antigravity CLI, it switches the global OS keyring entry and synchronizes the matching token file when present.
+
+On macOS, look for Keychain service `gemini`, account `antigravity-unified`, then `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`. If both are absent, use the legacy pair without `-unified`. An explicit `AGY_UNIFIED_LOGIN=0` or `1` pins legacy or unified storage respectively. `ANTIGRAVITY_HOME` restricts lookup to files in that directory. Saved profile filenames and Windows Credential Manager (`gemini:antigravity`) are unchanged.
 
 ## 2. Module Layout
 
