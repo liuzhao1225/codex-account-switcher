@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using CodexAccountSwitcher.Checks;
 using CodexAccountSwitcher.Core;
+using Microsoft.Win32.SafeHandles;
 using static CodexAccountSwitcher.Checks.CheckSupport;
 
 internal static class DesktopCloseChecks
@@ -55,6 +56,7 @@ internal static class DesktopCloseChecks
                 await VerifyBackgroundCloseAsync(controller, newExecutable, mode);
             await VerifyIsolationAsync(controller, newExecutable, oldExecutable);
             await VerifyProcessTreeAsync(controller, newExecutable);
+            DisableSeDebugPrivilege();
             await VerifyRestrictedChildProcessAsync(controller, newExecutable);
             await VerifyUnstoppableChildAbortsBeforeClosingAsync(controller, newExecutable);
             await VerifyCancellationAsync(controller, newExecutable);
@@ -383,4 +385,49 @@ internal static class DesktopCloseChecks
             process.WaitForExit(5000);
         }
     }
+
+    // Elevated CI runners can carry SeDebugPrivilege enabled, which bypasses process DACLs.
+    // Disable it before restricted-DACL regression checks so OpenProcess enforces access masks.
+    private static void DisableSeDebugPrivilege()
+    {
+        if (!OpenProcessToken(GetCurrentProcess(), 0x0020u | 0x0008u, out var token))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        using (token)
+        {
+            if (!LookupPrivilegeValueW(null, "SeDebugPrivilege", out var luid))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            var privileges = new TokenPrivileges
+            {
+                PrivilegeCount = 1,
+                Privileges = new LuidAndAttributes { Luid = luid, Attributes = 0 }
+            };
+            if (!AdjustTokenPrivileges(token, false, ref privileges, 0, IntPtr.Zero, IntPtr.Zero))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid { internal uint LowPart; internal int HighPart; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LuidAndAttributes { internal Luid Luid; internal uint Attributes; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenPrivileges { internal uint PrivilegeCount; internal LuidAndAttributes Privileges; }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out SafeFileHandle tokenHandle);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LookupPrivilegeValueW(string? systemName, string name, out Luid luid);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AdjustTokenPrivileges(
+        SafeFileHandle tokenHandle,
+        [MarshalAs(UnmanagedType.Bool)] bool disableAllPrivileges,
+        ref TokenPrivileges newState,
+        uint bufferLength,
+        IntPtr previousState,
+        IntPtr returnLength);
 }
