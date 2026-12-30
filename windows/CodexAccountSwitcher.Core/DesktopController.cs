@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -12,7 +13,6 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
 {
     private const int ErrorInsufficientBuffer = 122;
     private const int ErrorSuccess = 0;
-    private const uint ProcessQueryLimitedInformation = 0x1000;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetApplicationUserModelId(SafeProcessHandle process, ref uint length, StringBuilder? appUserModelId);
@@ -31,7 +31,7 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
         const string script = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $p = Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1; if ($p) { [xml]$m = Get-Content -LiteralPath (Join-Path $p.InstallLocation 'AppxManifest.xml'); $a = @($m.Package.Applications.Application)[0]; @{ executable = (Join-Path $p.InstallLocation $a.Executable); appId = ($p.PackageFamilyName + '!' + $a.Id) } | ConvertTo-Json -Compress }";
         var powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
         var info = new ProcessStartInfo(powershell) { UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
+            RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
         info.ArgumentList.Add("-NoProfile"); info.ArgumentList.Add("-NonInteractive");
         info.ArgumentList.Add("-Command"); info.ArgumentList.Add(script);
         using var process = Process.Start(info) ?? throw new IOException("Could not inspect the Codex Desktop installation.");
@@ -58,34 +58,52 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
         throw new FileNotFoundException("Codex Desktop was not found. Install Codex Desktop before switching.");
     }
 
-    private static List<Process> FindDesktopProcesses(DesktopInstallation installation)
+    private static List<TrackedProcess> FindDesktopProcesses(DesktopInstallation installation)
     {
-        var result = new List<Process>();
+        var result = new List<TrackedProcess>();
         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(installation.Executable)))
         {
             try
             {
-                if (!process.HasExited && MatchesInstallation(process, installation))
-                { result.Add(process); continue; }
+                var pid = process.Id;
+                using var queryHandle = DesktopProcessTree.OpenForQuery(pid, out var queryError);
+                if (queryHandle is null)
+                {
+                    if (queryError != 0) throw new Win32Exception(queryError);
+                    continue;
+                }
+                if (DesktopProcessTree.HasExited(queryHandle) || !MatchesInstallation(queryHandle, installation))
+                    continue;
+                // Keep queryHandle open while opening DesktopProcessAccess so the PID cannot be reused.
+                if (!DesktopProcessTree.TryOpen(pid, out var tracked, out var accessError))
+                    throw new IOException("Could not inspect a Desktop process before switching.", new Win32Exception(accessError));
+                if (tracked is not null) result.Add(tracked);
             }
-            catch (System.ComponentModel.Win32Exception) when (HasExited(process)) { }
-            catch (System.ComponentModel.Win32Exception)
+            catch (Win32Exception)
             {
-                process.Dispose();
                 foreach (var match in result) match.Dispose();
                 throw new IOException("Could not inspect a matching Desktop process. Close Codex Desktop manually before switching.");
             }
+            catch (IOException)
+            {
+                foreach (var match in result) match.Dispose();
+                throw;
+            }
             catch (InvalidOperationException) { }
-            process.Dispose();
+            finally { process.Dispose(); }
         }
         return result;
     }
 
     internal static bool MatchesInstallation(Process process, DesktopInstallation installation)
     {
-        using var handle = OpenProcess(ProcessQueryLimitedInformation, false, process.Id);
-        if (handle.IsInvalid) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        using var handle = OpenProcess(DesktopProcessTree.ProcessQueryLimitedInformation, false, process.Id);
+        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return MatchesInstallation(handle, installation);
+    }
 
+    private static bool MatchesInstallation(SafeProcessHandle handle, DesktopInstallation installation)
+    {
         // AUMIDs stay stable across Store package versions; a running app can retain its old install path after an update.
         if (installation.AppUserModelId is { } expectedAppUserModelId &&
             ReadApplicationUserModelId(handle) is { } actualAppUserModelId)
@@ -97,11 +115,11 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
         {
             var err = Marshal.GetLastWin32Error();
             if (err != ErrorInsufficientBuffer)
-                throw new System.ComponentModel.Win32Exception(err);
+                throw new Win32Exception(err);
             filename.EnsureCapacity(32768);
             length = (uint)filename.Capacity;
             if (!QueryFullProcessImageNameW(handle, 0, filename, ref length))
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                throw new Win32Exception(Marshal.GetLastWin32Error());
         }
         return string.Equals(filename.ToString(), installation.Executable, StringComparison.OrdinalIgnoreCase);
     }
@@ -117,13 +135,6 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
         return result == ErrorSuccess ? value.ToString() : null;
     }
 
-    private static bool HasExited(Process process)
-    {
-        try { return process.HasExited; }
-        catch (InvalidOperationException) { return false; }
-        catch (System.ComponentModel.Win32Exception) { return false; }
-    }
-
     public Task CloseAsync(CancellationToken cancellationToken) => CloseAsync(cancellationToken, TimeSpan.FromSeconds(30));
 
     internal async Task CloseAsync(CancellationToken cancellationToken, TimeSpan exitTimeout)
@@ -137,45 +148,51 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
         try
         {
             if (processes.Count == 0) return;
-            // Keep handles to descendants as well: Kill(true) and waiting for the root alone
-            // do not guarantee its app-server children have exited before auth.json changes.
+            // Pin least-privilege handles to descendants before terminating anything:
+            // restricted Desktop command runners can refuse PROCESS_ALL_ACCESS while still
+            // allowing query, wait, and terminate, and an un-terminable child must abort early.
             DesktopProcessTree.IncludeDescendants(processes);
-            cancellationToken.ThrowIfCancellationRequested();
-            foreach (var process in processes)
+            var terminatedCount = 0;
+            void TerminatePending()
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-                catch (InvalidOperationException) when (process.HasExited) { }
-                catch (System.ComponentModel.Win32Exception) when (process.HasExited) { }
-            }
-            var stopwatch = Stopwatch.StartNew();
-            using var exitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            exitCts.CancelAfter(exitTimeout);
-            try
-            {
-                await Task.WhenAll(processes.Select(async process =>
+                for (; terminatedCount < processes.Count; terminatedCount++)
                 {
-                    try { if (!process.HasExited) await process.WaitForExitAsync(exitCts.Token); }
-                    catch (InvalidOperationException) when (HasExited(process)) { }
-                    catch (System.ComponentModel.Win32Exception) when (HasExited(process)) { }
-                }));
+                    cancellationToken.ThrowIfCancellationRequested();
+                    processes[terminatedCount].Terminate();
+                }
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Codex Desktop or its child processes did not exit within {exitTimeout.TotalSeconds:g} seconds. Close them manually before switching; the account was not changed.");
-            }
+            TerminatePending();
+            var stopwatch = Stopwatch.StartNew();
             var pollMs = 25;
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (CountRunningProcesses(installation) == 0 && processes.All(process => process.HasExited)) return;
+                // Catch any descendant spawned between the preflight snapshot and parent termination.
+                // Pinned parent handles keep their PIDs from being recycled until exit checks finish.
+                DesktopProcessTree.IncludeDescendants(processes);
+                if (terminatedCount < processes.Count)
+                {
+                    TerminatePending();
+                    continue;
+                }
+                if (processes.All(process => process.HasExited()))
+                {
+                    // Final post-exit descendant pass: all tracked parents are now dead and their PIDs remain pinned.
+                    DesktopProcessTree.IncludeDescendants(processes);
+                    if (terminatedCount < processes.Count)
+                    {
+                        TerminatePending();
+                        continue;
+                    }
+                    if (CountRunningProcesses(installation) == 0) return;
+                }
                 if (stopwatch.Elapsed > exitTimeout)
                     throw new TimeoutException($"Codex Desktop or its child processes did not exit within {exitTimeout.TotalSeconds:g} seconds. Close them manually before switching; the account was not changed.");
                 await Task.Delay(pollMs, cancellationToken);
                 if (pollMs < 200) pollMs = Math.Min(200, pollMs * 2);
             }
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or AggregateException)
+        catch (Exception ex) when (ex is Win32Exception or AggregateException)
         {
             throw new IOException("Could not terminate Codex Desktop and its child processes. Close them manually before switching; the account was not changed.", ex);
         }
@@ -208,9 +225,27 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
 
     private static int CountRunningProcesses(DesktopInstallation installation)
     {
-        var running = FindDesktopProcesses(installation);
-        var count = running.Count;
-        foreach (var process in running) process.Dispose();
+        var count = 0;
+        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(installation.Executable)))
+        {
+            try
+            {
+                using var queryHandle = DesktopProcessTree.OpenForQuery(process.Id, out var queryError);
+                if (queryHandle is null)
+                {
+                    if (queryError != 0) throw new Win32Exception(queryError);
+                    continue;
+                }
+                if (!DesktopProcessTree.HasExited(queryHandle) && MatchesInstallation(queryHandle, installation))
+                    count++;
+            }
+            catch (Win32Exception)
+            {
+                throw new IOException("Could not inspect a matching Desktop process. Close Codex Desktop manually before switching.");
+            }
+            catch (InvalidOperationException) { }
+            finally { process.Dispose(); }
+        }
         return count;
     }
 }

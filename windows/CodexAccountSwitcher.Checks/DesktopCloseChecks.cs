@@ -1,7 +1,9 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using CodexAccountSwitcher.Checks;
 using CodexAccountSwitcher.Core;
+using Microsoft.Win32.SafeHandles;
 using static CodexAccountSwitcher.Checks.CheckSupport;
 
 internal static class DesktopCloseChecks
@@ -54,6 +56,9 @@ internal static class DesktopCloseChecks
                 await VerifyBackgroundCloseAsync(controller, newExecutable, mode);
             await VerifyIsolationAsync(controller, newExecutable, oldExecutable);
             await VerifyProcessTreeAsync(controller, newExecutable);
+            DisableSeDebugPrivilege();
+            await VerifyRestrictedChildProcessAsync(controller, newExecutable);
+            await VerifyUnstoppableChildAbortsBeforeClosingAsync(controller, newExecutable);
             await VerifyCancellationAsync(controller, newExecutable);
             await VerifyMultipleProcessesAsync(controller, newExecutable);
             await VerifySelfProtectionAsync();
@@ -162,6 +167,106 @@ internal static class DesktopCloseChecks
                 child.Dispose();
             }
             if (!independent.HasExited) { independent.Kill(entireProcessTree: true); independent.WaitForExit(5000); }
+        }
+    }
+
+    private static async Task VerifyRestrictedChildProcessAsync(DesktopController controller, string executable)
+    {
+        var directory = Path.GetDirectoryName(executable)!;
+        var workerExecutable = Path.Combine(directory, "codex.exe");
+        File.Copy(executable, workerExecutable, overwrite: true);
+        foreach (var stale in Directory.GetFiles(directory, "child-*.ready")) File.Delete(stale);
+        var stopFile = Path.Combine(directory, "stop-workers.flag");
+        if (File.Exists(stopFile)) File.Delete(stopFile);
+
+        using var independent = Process.Start(new ProcessStartInfo(workerExecutable, "--worker")
+            { UseShellExecute = false, CreateNoWindow = true })!;
+        TrackedProcess? restricted = null;
+        try
+        {
+            await UntilAsync(() => File.Exists(Path.Combine(directory, $"child-{independent.Id}.ready")));
+            Prepare(executable, "restricted-child");
+            await controller.OpenAsync(CancellationToken.None);
+            await WaitUntilReadyAsync(executable);
+            await UntilAsync(() => Directory.GetFiles(directory, "child-*.ready").Length == 2);
+            var restrictedId = Directory.GetFiles(directory, "child-*.ready")
+                .Select(path => int.Parse(Path.GetFileNameWithoutExtension(path)[6..]))
+                .Single(id => id != independent.Id);
+
+            // Confirm the fixture reproduces Win32 error 5 when requesting PROCESS_ALL_ACCESS via Process.Handle.
+            using (var rawChild = Process.GetProcessById(restrictedId))
+            {
+                var deniedFullAccess = false;
+                try { _ = rawChild.Handle; }
+                catch (Win32Exception ex) when (ex.NativeErrorCode == 5) { deniedFullAccess = true; }
+                Require(deniedFullAccess, "The restricted child fixture must refuse PROCESS_ALL_ACCESS (Win32 error 5).");
+            }
+            Require(DesktopProcessTree.TryOpen(restrictedId, out restricted, out _) && restricted is not null,
+                "Least-privilege handle opening (0x00101001) should succeed on the restricted child.");
+
+            await controller.CloseAsync(CancellationToken.None);
+            Require(!IsRunning(executable) && restricted!.HasExited(),
+                "Close must terminate Desktop and its restricted-ACL command child.");
+            Require(!independent.HasExited, "The independently launched CLI must survive.");
+            Console.WriteLine("PASS: restricted-ACL child process (0x00101001) is inspected and terminated without Win32 error 5.");
+        }
+        finally
+        {
+            File.WriteAllText(stopFile, "stop");
+            restricted?.Dispose();
+            StopFixture(executable);
+            if (!independent.HasExited) { independent.Kill(entireProcessTree: true); independent.WaitForExit(5000); }
+            if (File.Exists(stopFile)) File.Delete(stopFile);
+        }
+    }
+
+    private static async Task VerifyUnstoppableChildAbortsBeforeClosingAsync(DesktopController controller, string executable)
+    {
+        var directory = Path.GetDirectoryName(executable)!;
+        var workerExecutable = Path.Combine(directory, "codex.exe");
+        File.Copy(executable, workerExecutable, overwrite: true);
+        foreach (var stale in Directory.GetFiles(directory, "child-*.ready")) File.Delete(stale);
+        var stopFile = Path.Combine(directory, "stop-workers.flag");
+        if (File.Exists(stopFile)) File.Delete(stopFile);
+
+        int? childId = null;
+        try
+        {
+            Prepare(executable, "no-terminate-child");
+            await controller.OpenAsync(CancellationToken.None);
+            await WaitUntilReadyAsync(executable);
+            await UntilAsync(() => Directory.GetFiles(directory, "child-*.ready").Length == 1);
+            childId = int.Parse(Path.GetFileNameWithoutExtension(Directory.GetFiles(directory, "child-*.ready").Single())[6..]);
+
+            var aborted = false;
+            try
+            {
+                await controller.CloseAsync(CancellationToken.None);
+            }
+            catch (IOException ex) when (ex.Message.Contains("Could not inspect a Desktop child process before switching."))
+            {
+                aborted = true;
+            }
+            Require(aborted, "A child missing PROCESS_TERMINATE must abort before closing Desktop.");
+            Require(IsRunning(executable), "Desktop must remain running when child inspection fails.");
+            using var queryHandle = DesktopProcessTree.OpenForQuery(childId.Value, out _);
+            Require(queryHandle is not null && !DesktopProcessTree.HasExited(queryHandle),
+                "The un-terminable child must remain running when switching aborts.");
+            Console.WriteLine("PASS: a child lacking PROCESS_TERMINATE aborts cleanly before closing Desktop.");
+        }
+        finally
+        {
+            File.WriteAllText(stopFile, "stop");
+            if (childId is { } id)
+            {
+                await UntilAsync(() =>
+                {
+                    using var queryHandle = DesktopProcessTree.OpenForQuery(id, out _);
+                    return queryHandle is null || DesktopProcessTree.HasExited(queryHandle);
+                });
+            }
+            StopFixture(executable);
+            if (File.Exists(stopFile)) File.Delete(stopFile);
         }
     }
 
@@ -280,4 +385,49 @@ internal static class DesktopCloseChecks
             process.WaitForExit(5000);
         }
     }
+
+    // Elevated CI runners can carry SeDebugPrivilege enabled, which bypasses process DACLs.
+    // Disable it before restricted-DACL regression checks so OpenProcess enforces access masks.
+    private static void DisableSeDebugPrivilege()
+    {
+        if (!OpenProcessToken(GetCurrentProcess(), 0x0020u | 0x0008u, out var token))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        using (token)
+        {
+            if (!LookupPrivilegeValueW(null, "SeDebugPrivilege", out var luid))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            var privileges = new TokenPrivileges
+            {
+                PrivilegeCount = 1,
+                Privileges = new LuidAndAttributes { Luid = luid, Attributes = 0 }
+            };
+            if (!AdjustTokenPrivileges(token, false, ref privileges, 0, IntPtr.Zero, IntPtr.Zero))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid { internal uint LowPart; internal int HighPart; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LuidAndAttributes { internal Luid Luid; internal uint Attributes; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenPrivileges { internal uint PrivilegeCount; internal LuidAndAttributes Privileges; }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out SafeFileHandle tokenHandle);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LookupPrivilegeValueW(string? systemName, string name, out Luid luid);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AdjustTokenPrivileges(
+        SafeFileHandle tokenHandle,
+        [MarshalAs(UnmanagedType.Bool)] bool disableAllPrivileges,
+        ref TokenPrivileges newState,
+        uint bufferLength,
+        IntPtr previousState,
+        IntPtr returnLength);
 }
