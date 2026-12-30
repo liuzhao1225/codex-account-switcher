@@ -36,6 +36,79 @@ struct AntigravityTests {
         }
     }
 
+    #if os(macOS)
+    @Test func unifiedLoginIsDiscoveredAfterStartupAndSwitchesLeaveLegacyLoginIntact() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "agy-slots-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let environment = ["ANTIGRAVITY_HOME": home.path]
+        let store = SystemAntigravityActiveCredentialStore.resolved(environment: environment)
+        let legacy = home.appending(path: "antigravity-oauth-token")
+        let unified = home.appending(path: "antigravity-oauth-token-unified")
+        let old = Self.makeTokenBytes(email: "old@example.com")
+        let current = Self.makeTokenBytes(email: "current@example.com")
+        let target = Self.makeTokenBytes(email: "target@example.com")
+        #expect(try store.readActiveCredential() == nil)
+        try store.writeActiveCredential(old)
+        #expect(try Data(contentsOf: legacy) == old)
+        #expect(try store.readActiveCredential() == old)
+
+        try current.write(to: unified)
+        #expect(try store.readActiveCredential() == current)
+        try store.writeActiveCredential(target)
+        #expect(try Data(contentsOf: unified) == target)
+        #expect(try Data(contentsOf: legacy) == old)
+        try store.clearActiveCredential()
+        #expect(!FileManager.default.fileExists(atPath: unified.path))
+        #expect(try store.readActiveCredential() == old)
+    }
+
+    @Test func unifiedOnlyLoginConfirmsSavedProfileWithoutDuplicatingIt() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "agy-unified-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "cli")
+        let live = SystemAntigravityActiveCredentialStore.resolved(environment: ["ANTIGRAVITY_HOME": home.path])
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "codex"),
+                                 antigravityStore: live)
+        let profile = AccountProfile(id: UUID(), provider: .antigravity, displayName: "AG",
+                                     email: "me@example.com", accountID: "me@example.com", createdAt: Date())
+        let saved = try await store.createProfileDirectory(id: profile.id)
+        let token = saved.appending(path: AntigravityCredential.tokenFileName)
+        try Self.makeTokenBytes(email: "me@example.com").write(to: token)
+        try await store.addProfile(profile)
+        #expect(try await store.syncActiveAntigravityCredential().activeAntigravityAccountID == nil)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let current = Data(#"{"token":{"refresh_token":"updated"},"id_token_email":"me@example.com","unified":true}"#.utf8)
+        try current.write(to: home.appending(path: "antigravity-oauth-token-unified"))
+        let registry = try await store.syncActiveAntigravityCredential()
+        #expect(registry.activeAntigravityAccountID == profile.id)
+        #expect(registry.accounts.count == 1)
+        #expect(try Data(contentsOf: token) == current)
+        #expect(!FileManager.default.fileExists(atPath: home.appending(path: "antigravity-oauth-token").path))
+    }
+
+    @Test func explicitLoginModeAndUnreadableUnifiedStoreNeverFallThroughToAnotherAccount() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "agy-explicit-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: home) }
+        func resolve(_ mode: String) -> any AntigravityActiveCredentialStore {
+            SystemAntigravityActiveCredentialStore.resolved(environment: [
+                "ANTIGRAVITY_HOME": home.path, "AGY_UNIFIED_LOGIN": mode,
+            ])
+        }
+        let legacy = resolve("0")
+        let unified = resolve("1")
+        let old = Self.makeTokenBytes(email: "old@example.com")
+        try legacy.writeActiveCredential(old)
+        #expect(try unified.readActiveCredential() == nil)
+        let path = home.appending(path: "antigravity-oauth-token-unified")
+        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+        let automatic = resolve("")
+        #expect(throws: (any Error).self) { try automatic.readActiveCredential() }
+        #expect(throws: (any Error).self) { try automatic.writeActiveCredential(Self.makeTokenBytes(email: "new@example.com")) }
+        #expect(throws: (any Error).self) { try automatic.clearActiveCredential() }
+        #expect(try legacy.readActiveCredential() == old)
+    }
+    #endif
+
     @Test func parsesAntigravityUsageJSONWithGeminiAndClaudeGroups() throws {
         let sample = """
         {

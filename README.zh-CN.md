@@ -37,7 +37,7 @@
 
 Codex Account Switcher 是一款免费开源的 macOS 与 Windows 原生多账号切换工具。通过浏览器登录保存你的 Codex 与 Antigravity CLI 账号后，即可在 macOS 菜单栏或 Windows 系统托盘中分组查看额度并安全切换。
 
-切换 Codex 账号时，应用会关闭运行中的 Codex Desktop，原子替换 `~/.codex/auth.json` 并校验目标身份，随后重新启动 Codex Desktop（纯 CLI 环境无感切换）；切换 Antigravity 账号时，直接更新系统钥匙串 / Windows 凭据管理器中的 Antigravity CLI 凭据（存在回退文件 `~/.gemini/antigravity-cli/antigravity-oauth-token` 时同步更新），不影响 Codex Desktop。所有账号数据仅保存在本机。
+切换 Codex 账号时，应用会关闭运行中的 Codex Desktop，原子替换 `~/.codex/auth.json` 并校验目标身份，随后重新启动 Codex Desktop（纯 CLI 环境无感切换）；切换 Antigravity 账号时，直接更新系统钥匙串 / Windows 凭据管理器中的 Antigravity CLI 凭据（macOS 优先识别统一登录，兼容旧登录，并同步更新已有的对应凭据文件），不影响 Codex Desktop。所有账号数据仅保存在本机。
 
 ## 下载安装
 

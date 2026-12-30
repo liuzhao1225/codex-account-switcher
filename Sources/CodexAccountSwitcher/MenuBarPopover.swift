@@ -63,12 +63,27 @@ struct MenuBarPopover: View {
         }
     }
 
+    var identityWarnings: [String] {
+        var warnings: [String] = []
+        if !model.activeIdentityConfirmed {
+            warnings.append(model.format("provider_active_unconfirmed", model.text("provider_codex")))
+        }
+        if !model.antigravityActiveIdentityConfirmed {
+            warnings.append(model.format("provider_active_unconfirmed", model.text("provider_antigravity")))
+        }
+        return warnings
+    }
+
     private var accountPage: some View {
         VStack(spacing: 0) {
-            if !model.activeIdentityConfirmed || !model.antigravityActiveIdentityConfirmed {
+            let warnings = identityWarnings
+            if !warnings.isEmpty {
                 HStack(spacing: 8) {
-                    Text(model.text("active_unconfirmed"))
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(warnings, id: \.self) { message in
+                            Text(message).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     Spacer(minLength: 8)
                     Button(model.text("manage")) {
                         page = .manageAccounts

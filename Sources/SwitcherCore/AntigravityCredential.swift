@@ -97,11 +97,39 @@ public struct FileOnlyAntigravityCredentialStore: AntigravityActiveCredentialSto
     }
 }
 
-/// Production active credential store targeting Antigravity CLI's OS keyring (`gemini` / `antigravity`)
-/// and keeping `~/.gemini/antigravity-cli/antigravity-oauth-token` in sync when present.
+#if os(macOS)
+/// The CLI can migrate to unified login while the menu bar app stays open.
+/// Resolve the same keychain/file pair for reads, switches and rollback.
+/// Only a missing credential permits fallback. Never mask a keychain error.
+struct MacAntigravityCredentialStore: AntigravityActiveCredentialStore {
+    let legacy: any AntigravityActiveCredentialStore
+    let unified: any AntigravityActiveCredentialStore
+
+    func readActiveCredential() throws -> Data? {
+        try unified.readActiveCredential() ?? legacy.readActiveCredential()
+    }
+
+    private func activeStore() throws -> any AntigravityActiveCredentialStore {
+        try unified.readActiveCredential() == nil ? legacy : unified
+    }
+
+    func writeActiveCredential(_ bytes: Data) throws {
+        try activeStore().writeActiveCredential(bytes)
+    }
+
+    func clearActiveCredential() throws {
+        try activeStore().clearActiveCredential()
+    }
+}
+#endif
+
+/// One Antigravity CLI keyring entry and its corresponding file fallback.
 public struct SystemAntigravityActiveCredentialStore: AntigravityActiveCredentialStore {
     public let fallbackFileURL: URL
     public let useSystemKeyring: Bool
+    #if os(macOS)
+    private var keyringAccount = AntigravityCredential.keyringAccount
+    #endif
 
     public init(
         fallbackFileURL: URL? = nil,
@@ -123,12 +151,35 @@ public struct SystemAntigravityActiveCredentialStore: AntigravityActiveCredentia
         environment: [String: String] = ProcessInfo.processInfo.environment,
         fileManager: FileManager = .default
     ) -> any AntigravityActiveCredentialStore {
-        if let customHome = environment["ANTIGRAVITY_HOME"], !customHome.trimmedFast().isEmpty {
-            let url = URL(fileURLWithPath: customHome)
-                .appending(path: AntigravityCredential.tokenFileName)
-            return FileOnlyAntigravityCredentialStore(tokenFileURL: url)
+        func store(suffix: String) -> any AntigravityActiveCredentialStore {
+            let fileName = AntigravityCredential.tokenFileName + suffix
+            if let home = environment["ANTIGRAVITY_HOME"], !home.trimmedFast().isEmpty {
+                return FileOnlyAntigravityCredentialStore(
+                    tokenFileURL: URL(fileURLWithPath: home).appending(path: fileName)
+                )
+            }
+            #if os(macOS)
+            var store = SystemAntigravityActiveCredentialStore(
+                fallbackFileURL: fileManager.homeDirectoryForCurrentUser
+                    .appending(path: ".gemini/antigravity-cli", directoryHint: .isDirectory)
+                    .appending(path: fileName),
+                fileManager: fileManager
+            )
+            store.keyringAccount += suffix
+            return store
+            #else
+            return SystemAntigravityActiveCredentialStore(fileManager: fileManager)
+            #endif
         }
-        return SystemAntigravityActiveCredentialStore(fileManager: fileManager)
+        #if os(macOS)
+        switch environment["AGY_UNIFIED_LOGIN"]?.trimmedFast().lowercased() {
+        case "0", "false": return store(suffix: "")
+        case "1", "true": return store(suffix: "-unified")
+        default: return MacAntigravityCredentialStore(legacy: store(suffix: ""), unified: store(suffix: "-unified"))
+        }
+        #else
+        return store(suffix: "")
+        #endif
     }
 
     public func readActiveCredential() throws -> Data? {
@@ -183,7 +234,7 @@ public struct SystemAntigravityActiveCredentialStore: AntigravityActiveCredentia
             arguments: [
                 "find-generic-password",
                 "-s", AntigravityCredential.keyringService,
-                "-a", AntigravityCredential.keyringAccount,
+                "-a", keyringAccount,
                 "-w",
             ],
             stdinText: nil
@@ -224,7 +275,7 @@ public struct SystemAntigravityActiveCredentialStore: AntigravityActiveCredentia
         // Use `/usr/bin/security -i` so the encoded secret is delivered via stdin, never in argv,
         // while keeping native `/usr/bin/security` Keychain ACL compatibility with zalando/go-keyring.
         let encoded = AntigravityCredential.encodeMacOSKeyringPayload(bytes)
-        let command = "add-generic-password -U -s \"\(AntigravityCredential.keyringService)\" -a \"\(AntigravityCredential.keyringAccount)\" -w \"\(encoded)\"\n"
+        let command = "add-generic-password -U -s \"\(AntigravityCredential.keyringService)\" -a \"\(keyringAccount)\" -w \"\(encoded)\"\n"
         let result = try runSecurity(arguments: ["-i"], stdinText: command)
         let stderr = result.stderr.trimmedFast()
         guard result.status == 0 && !stderr.lowercased().contains("security:") else {
@@ -252,7 +303,7 @@ public struct SystemAntigravityActiveCredentialStore: AntigravityActiveCredentia
             arguments: [
                 "delete-generic-password",
                 "-s", AntigravityCredential.keyringService,
-                "-a", AntigravityCredential.keyringAccount,
+                "-a", keyringAccount,
             ],
             stdinText: nil
         )
