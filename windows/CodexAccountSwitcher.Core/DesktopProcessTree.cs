@@ -108,7 +108,6 @@ internal static class DesktopProcessTree
             var parent = processes[index];
             if (parent.Id == Environment.ProcessId)
                 throw new IOException("Codex Desktop contains the switcher process. Close Desktop manually before switching; the account was not changed.");
-            if (parent.HasExited()) continue;
             foreach (var id in children[parent.Id])
             {
                 if (included.Contains(id)) continue;

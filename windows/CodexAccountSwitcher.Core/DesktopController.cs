@@ -152,18 +152,40 @@ public sealed class DesktopController(Func<CancellationToken, Task<DesktopInstal
             // restricted Desktop command runners can refuse PROCESS_ALL_ACCESS while still
             // allowing query, wait, and terminate, and an un-terminable child must abort early.
             DesktopProcessTree.IncludeDescendants(processes);
-            cancellationToken.ThrowIfCancellationRequested();
-            foreach (var process in processes)
+            var terminatedCount = 0;
+            void TerminatePending()
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                process.Terminate();
+                for (; terminatedCount < processes.Count; terminatedCount++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    processes[terminatedCount].Terminate();
+                }
             }
+            TerminatePending();
             var stopwatch = Stopwatch.StartNew();
             var pollMs = 25;
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (processes.All(process => process.HasExited()) && CountRunningProcesses(installation) == 0) return;
+                // Catch any descendant spawned between the preflight snapshot and parent termination.
+                // Pinned parent handles keep their PIDs from being recycled until exit checks finish.
+                DesktopProcessTree.IncludeDescendants(processes);
+                if (terminatedCount < processes.Count)
+                {
+                    TerminatePending();
+                    continue;
+                }
+                if (processes.All(process => process.HasExited()))
+                {
+                    // Final post-exit descendant pass: all tracked parents are now dead and their PIDs remain pinned.
+                    DesktopProcessTree.IncludeDescendants(processes);
+                    if (terminatedCount < processes.Count)
+                    {
+                        TerminatePending();
+                        continue;
+                    }
+                    if (CountRunningProcesses(installation) == 0) return;
+                }
                 if (stopwatch.Elapsed > exitTimeout)
                     throw new TimeoutException($"Codex Desktop or its child processes did not exit within {exitTimeout.TotalSeconds:g} seconds. Close them manually before switching; the account was not changed.");
                 await Task.Delay(pollMs, cancellationToken);

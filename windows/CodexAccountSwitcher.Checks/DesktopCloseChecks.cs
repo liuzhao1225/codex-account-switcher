@@ -203,7 +203,7 @@ internal static class DesktopCloseChecks
                 "Least-privilege handle opening (0x00101001) should succeed on the restricted child.");
 
             await controller.CloseAsync(CancellationToken.None);
-            Require(!IsRunning(executable) && restricted.HasExited(),
+            Require(!IsRunning(executable) && restricted!.HasExited(),
                 "Close must terminate Desktop and its restricted-ACL command child.");
             Require(!independent.HasExited, "The independently launched CLI must survive.");
             Console.WriteLine("PASS: restricted-ACL child process (0x00101001) is inspected and terminated without Win32 error 5.");
