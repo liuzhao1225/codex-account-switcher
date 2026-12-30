@@ -2,36 +2,136 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" ShutdownMode="OnExplicitShutdown" ThemeMode="System">
  <Application.Resources>
-  <SolidColorBrush x:Key="Surface" Color="#F5F5F5"/>
-  <SolidColorBrush x:Key="ListSurface" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="Ink" Color="#1A1A1A"/>
-  <SolidColorBrush x:Key="Muted" Color="#666666"/>
-  <SolidColorBrush x:Key="Line" Color="#DDDDDD"/>
-  <SolidColorBrush x:Key="Accent" Color="#0067C0"/>
-  <SolidColorBrush x:Key="Selected" Color="#E2EEFA"/>
-  <SolidColorBrush x:Key="Hover" Color="#0C000000"/>
-  <SolidColorBrush x:Key="Warning" Color="#B25900"/>
+  <!-- Vector artwork for first launch, painted with the same brushes as the account list. -->
+  <DataTemplate x:Key="WelcomeArt">
+   <Canvas Width="236" Height="120" IsHitTestVisible="False">
+    <Ellipse Canvas.Left="17" Canvas.Top="8" Width="202" Height="106" Fill="{DynamicResource Selected}"/>
+    <Ellipse Canvas.Left="3" Canvas.Top="63" Width="230" Height="36" Stroke="{DynamicResource AccentLine}" Opacity=".7" StrokeDashArray="3 4"/>
+    <Path Fill="{DynamicResource Bar}" Data="M31,16 Q32,25 40,26 Q32,27 31,36 Q30,27 22,26 Q30,25 31,16 Z"/>
+    <Path Fill="{DynamicResource Teal}" Data="M212,27 Q213,33 219,34 Q213,35 212,41 Q211,35 205,34 Q211,33 212,27 Z"/>
+    <Ellipse Canvas.Left="190" Canvas.Top="10" Width="5" Height="5" Fill="{DynamicResource Orange}"/>
+    <Ellipse Canvas.Left="26" Canvas.Top="91" Width="6" Height="6" Fill="{DynamicResource Teal}"/>
+    <Border Canvas.Left="48" Canvas.Top="18" Width="72" Height="86" CornerRadius="12" BorderThickness="1.5"
+            BorderBrush="{DynamicResource AccentLine}" Background="{DynamicResource ListSurface}" RenderTransformOrigin=".5,.5">
+     <Border.RenderTransform><RotateTransform Angle="-11"/></Border.RenderTransform>
+     <StackPanel VerticalAlignment="Center">
+      <Border Background="{DynamicResource Selected}" Width="37" Height="37" CornerRadius="19">
+       <Path Width="26" Height="26" Fill="{DynamicResource Bar}" Data="M18,9 A5,5 0 1 1 8,9 A5,5 0 1 1 18,9 M3,23 Q3,15 13,15 Q23,15 23,23 Z"/>
+      </Border>
+      <Border Width="42" Height="5" CornerRadius="3" Background="{DynamicResource AccentLine}" Margin="0,9,0,5"/>
+      <Border Width="27" Height="4" CornerRadius="2" Background="{DynamicResource Track}"/>
+     </StackPanel>
+    </Border>
+    <Border Canvas.Left="117" Canvas.Top="14" Width="72" Height="86" CornerRadius="12" BorderThickness="1.5"
+            BorderBrush="{DynamicResource Teal}" Background="{DynamicResource ListSurface}" RenderTransformOrigin=".5,.5">
+     <Border.RenderTransform><RotateTransform Angle="10"/></Border.RenderTransform>
+     <StackPanel VerticalAlignment="Center">
+      <Border Background="{DynamicResource ActiveFill}" Width="37" Height="37" CornerRadius="19">
+       <Path Width="26" Height="26" Fill="{DynamicResource Teal}" Data="M18,9 A5,5 0 1 1 8,9 A5,5 0 1 1 18,9 M3,23 Q3,15 13,15 Q23,15 23,23 Z"/>
+      </Border>
+      <Border Width="42" Height="5" CornerRadius="3" Background="{DynamicResource Teal}" Opacity=".6" Margin="0,9,0,5"/>
+      <Border Width="27" Height="4" CornerRadius="2" Background="{DynamicResource Track}"/>
+     </StackPanel>
+    </Border>
+    <Border Canvas.Left="97" Canvas.Top="55" Width="42" Height="42" CornerRadius="15" Background="{DynamicResource SolidAccent}"
+            BorderThickness="3" BorderBrush="{DynamicResource ListSurface}">
+     <Path Stroke="White" StrokeThickness="2.3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+           Width="24" Height="24" Data="M3,7 H20 M16,3 L20,7 16,11 M21,17 H4 M8,13 L4,17 8,21"/>
+    </Border>
+   </Canvas>
+  </DataTemplate>
   <Style TargetType="Window">
-   <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI"/>
+   <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"/>
    <Setter Property="FontSize" Value="13"/>
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
   </Style>
-  <Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>
-  <!-- Only account rows have a custom template. Commands and settings use Microsoft's Fluent controls. -->
-  <Style x:Key="AccountRow" TargetType="Button">
+
+  <Style x:Key="CommandButton" TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Background" Value="{DynamicResource ListSurface}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Padding" Value="13,6"/>
+   <Setter Property="MinHeight" Value="36"/>
+   <Setter Property="MinWidth" Value="36"/>
+   <Setter Property="HorizontalContentAlignment" Value="Center"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Grid>
+       <Border x:Name="Chrome" CornerRadius="9" Background="{TemplateBinding Background}"
+               BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}"/>
+       <Border x:Name="Overlay" CornerRadius="9" Margin="1" Background="Transparent"/>
+       <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                         VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
+       <Border x:Name="Focus" Margin="-2" CornerRadius="11" BorderThickness="2" IsHitTestVisible="False"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Overlay" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Overlay" Property="Background" Value="{DynamicResource Pressed}"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.48"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="AccountRow" TargetType="Button" BasedOn="{StaticResource CommandButton}">
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-   <Setter Property="Padding" Value="16,12"/>
-   <Setter Property="Background" Value="Transparent"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border x:Name="Row" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-     <ContentPresenter/>
-    </Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Row" Property="BorderThickness" Value="1"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
+   <Setter Property="Padding" Value="17,15"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Grid>
+       <Border x:Name="Row" CornerRadius="15" BorderThickness="1" Background="{TemplateBinding Background}"
+               BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+        <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+       </Border>
+       <Border x:Name="Focus" Margin="-2" CornerRadius="17" BorderThickness="2" IsHitTestVisible="False"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Selected}"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.66"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
+  <Style x:Key="PreferenceSwitch" TargetType="CheckBox">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="MinHeight" Value="43"/>
+   <Setter Property="HorizontalAlignment" Value="Stretch"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="CheckBox">
+      <Grid Background="Transparent">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <TextBlock Foreground="{DynamicResource Ink}" Text="{TemplateBinding Content}" TextWrapping="Wrap"
+                  Margin="0,6,16,6" VerticalAlignment="Center"/>
+       <Grid Grid.Column="1" VerticalAlignment="Center">
+        <Border x:Name="Track" Background="{DynamicResource SwitchOff}" CornerRadius="11" Height="22" Width="40">
+         <Ellipse x:Name="Thumb" Fill="White" Width="16" Height="16" Margin="3" HorizontalAlignment="Left"/>
+        </Border>
+        <Border x:Name="Focus" BorderThickness="2" Margin="-3" CornerRadius="14"/>
+       </Grid>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="Track" Property="Background" Value="{DynamicResource SolidAccent}"/>
+        <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Opacity" Value="0.82"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.48"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
   </Style>
  </Application.Resources>
 </Application>
